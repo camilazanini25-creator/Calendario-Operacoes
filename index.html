@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendário — Operações | SRM Empírica</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  /* ============================================================
+     PALETA SRM EMPÍRICA — hierarquia tonal harmônica
+     Marca:
+       #1d3f80 — azul institucional (estrutura/botões)
+       #5a7da7 — azul médio (acentos)
+       #f68b2f — laranja (destaque principal / D0 / fundo selecionado)
+       #ea5824 — laranja queimado (ações críticas)
+
+     Fundos seguem escala monocromática derivada do navy, evitando
+     que o #1d3f80 puro entre como fundo de card (ele é cor de marca,
+     não de superfície).
+  ============================================================ */
+  :root {
+    --navy-deep: #1d3f80;
+    --navy: #1d3f80;
+    --navy-soft: #5a7da7;
+    --orange: #f68b2f;
+    --orange-deep: #ea5824;
+
+    /* Superfícies — escala monocromática (mais escuro → mais claro) */
+    --bg-primary:    #0f1428;   /* fundo base do app */
+    --bg-secondary:  #161c36;   /* painéis */
+    --bg-card:       #1c2444;   /* cards e elementos elevados */
+    --bg-card-hover: #243059;   /* hover */
+    --bg-input:      #131830;   /* inputs (mais fundos que cards) */
+
+    /* Bordas */
+    --border:        rgba(90,125,167,0.16);
+    --border-strong: rgba(90,125,167,0.30);
+    --border-accent: rgba(246,139,47,0.32);
+
+    /* Texto */
+    --text-primary: #e6ebf5;
+    --text-muted:   #9aa6c2;
+    --text-faint:   #6b7699;
+
+    --success: #10b981;
+    --danger:  var(--orange-deep);
+  }
+  [data-theme="light"] {
+    --bg-primary:    #f0f3f9;
+    --bg-secondary:  #ffffff;
+    --bg-card:       #ffffff;
+    --bg-card-hover: #f4f6fb;
+    --bg-input:      #f7f9fc;
+    --border:        rgba(29,63,128,0.12);
+    --border-strong: rgba(29,63,128,0.22);
+    --border-accent: rgba(234,88,36,0.32);
+    --text-primary:  #1d3f80;
+    --text-muted:    #5a6491;
+    --text-faint:    #9aa6c2;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: 'Montserrat', sans-serif;
+    font-size: 13.5px;
+    transition: background 0.3s, color 0.3s;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+
+  /* ============================================================
+     LOADING
+  ============================================================ */
+  #loading-screen { position: fixed; inset: 0; z-index: 9999; background: var(--bg-primary); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 18px; transition: opacity 0.5s ease; }
+  #loading-screen.fade-out { opacity: 0; pointer-events: none; }
+  .loading-bar { width: 180px; height: 2px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .loading-fill { height: 100%; background: linear-gradient(90deg, var(--navy-soft), var(--orange)); border-radius: 2px; animation: loadFill 1.2s ease forwards; }
+  @keyframes loadFill { from { width: 0; } to { width: 100%; } }
+
+  /* ============================================================
+     HEADER
+  ============================================================ */
+  #header {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    height: 58px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .header-brand { display: flex; align-items: center; gap: 14px; }
+  .brand-logo { height: 30px; width: auto; display: block; mix-blend-mode: screen; filter: brightness(1.8) contrast(1.2); }
+  [data-theme="light"] .brand-logo { mix-blend-mode: multiply; filter: none; }
+  .brand-divider { width: 1px; height: 26px; background: var(--border-strong); }
+  .brand-info { display: flex; flex-direction: column; line-height: 1.2; }
+  .brand-title { font-family: 'Playfair Display', serif; font-size: 1.05rem; color: var(--text-primary); font-weight: 600; letter-spacing: 0.005em; }
+  .brand-sub { font-size: 0.62rem; color: var(--text-muted); letter-spacing: 0.16em; text-transform: uppercase; margin-top: 2px; font-weight: 500; }
+
+  .sync-badge { display: flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 14px; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; background: rgba(16,185,129,0.12); color: var(--success); border: 1px solid rgba(16,185,129,0.25); }
+  .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px var(--success); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.45} }
+  .sync-badge.syncing { background: rgba(246,139,47,0.12); color: var(--orange); border-color: var(--border-accent); }
+  .sync-badge.syncing .sync-dot { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+  .sync-badge.error { background: rgba(234,88,36,0.12); color: var(--orange-deep); border-color: rgba(234,88,36,0.3); }
+  .sync-badge.error .sync-dot { background: var(--orange-deep); box-shadow: 0 0 8px var(--orange-deep); animation: none; }
+
+  .icon-btn { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.18s; }
+  .icon-btn:hover { background: var(--bg-card); color: var(--text-primary); border-color: var(--navy-soft); }
+
+  /* ============================================================
+     MAIN LAYOUT — fixed height, no body scroll
+  ============================================================ */
+  #main { display: flex; height: calc(100vh - 58px); overflow: hidden; }
+  #left-panel { width: 380px; min-width: 340px; max-width: 420px; overflow: hidden; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg-secondary); }
+  #right-panel { flex: 1; overflow: hidden; padding: 18px 20px; background: var(--bg-primary); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+  /* ============================================================
+     SIDEBAR D0 / D+1
+  ============================================================ */
+  .day-section { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .day-section.d0-section { flex: 1.4; }
+  .day-section.d1-section { flex: 1; border-top: 1px solid var(--border); }
+
+  .day-header { padding: 12px 18px 8px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+  .day-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 14px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase; }
+  .day-badge.d0 { background: rgba(246,139,47,0.14); color: var(--orange); border: 1px solid var(--border-accent); }
+  .day-badge.d1 { background: rgba(90,125,167,0.14); color: var(--navy-soft); border: 1px solid var(--border-strong); }
+  .day-meta { font-size: 0.62rem; color: var(--text-faint); margin-top: 3px; letter-spacing: 0.04em; }
+  .task-count-badge { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; padding: 2px 9px; border-radius: 11px; background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border); }
+
+  .day-list { flex: 1; overflow-y: auto; padding: 4px 12px 10px; }
+
+  /* ============================================================
+     TASK CARD
+  ============================================================ */
+  .task-card { margin-bottom: 7px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-card); transition: all 0.18s ease; position: relative; overflow: hidden; cursor: pointer; }
+  .task-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
+  .task-card.d0::before { background: var(--orange); }
+  .task-card.d1::before { background: var(--navy-soft); opacity: 0.6; }
+  .task-card:hover { background: var(--bg-card-hover); border-color: var(--navy-soft); }
+  .task-card:hover .task-actions { opacity: 1; }
+  .task-card.selected { border-color: var(--orange); background: var(--bg-card-hover); box-shadow: inset 0 0 0 1px rgba(246,139,47,0.18); }
+  .task-card.selected::before { background: var(--orange) !important; }
+  .task-card.selected .task-actions { opacity: 1; }
+  .task-card.done { opacity: 0.5; }
+  .task-card.done .task-activity { text-decoration: line-through; color: var(--text-faint); }
+
+  .task-row { display: flex; align-items: flex-start; gap: 8px; }
+  .task-content { flex: 1; min-width: 0; padding-left: 5px; }
+  .task-activity { font-size: 0.78rem; font-weight: 500; color: var(--text-primary); line-height: 1.4; margin-bottom: 6px; word-wrap: break-word; }
+  .task-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  /* Fund tag — destaque laranja quando a atividade está selecionada/concluída */
+  .fund-tag {
+    font-size: 0.6rem; font-weight: 700; letter-spacing: 0.08em;
+    padding: 2px 7px; border-radius: 4px; text-transform: uppercase;
+    background: rgba(90,125,167,0.16); color: var(--navy-soft);
+    transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+  }
+  .fund-tag.highlight {
+    background: rgba(90,125,167,0.20); color: var(--navy-soft);
+  }
+  /* Card hover → destaque na tag do fundo */
+  .task-card:hover .fund-tag,
+  .modal-task-item:hover .fund-tag {
+    background: rgba(246,139,47,0.16);
+    color: var(--orange);
+  }
+  /* Card selecionado (aberto/em edição) — destaque permanente */
+  .task-card.selected .fund-tag,
+  .modal-task-item.selected .fund-tag {
+    background: rgba(246,139,47,0.20);
+    color: var(--orange);
+    box-shadow: 0 0 0 1px rgba(246,139,47,0.25);
+  }
+  /* Card concluído → fundo permanece destacado em laranja */
+  .task-card.done .fund-tag,
+  .modal-task-item.done .fund-tag {
+    background: rgba(246,139,47,0.18);
+    color: var(--orange);
+  }
+  .team-tag { font-size: 0.56rem; font-weight: 600; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 4px; text-transform: uppercase; color: var(--text-muted); border: 1px solid var(--border-strong); }
+  .recur-tag { font-size: 0.56rem; color: var(--text-faint); display: inline-flex; align-items: center; gap: 3px; font-weight: 500; }
+
+  /* Badge de atraso — vermelho/laranja queimado, intensifica conforme dias */
+  .overdue-tag {
+    font-size: 0.56rem; font-weight: 700; letter-spacing: 0.06em;
+    padding: 2px 7px; border-radius: 4px; text-transform: uppercase;
+    display: inline-flex; align-items: center; gap: 3px;
+    background: rgba(234,88,36,0.14); color: var(--orange-deep);
+    border: 1px solid rgba(234,88,36,0.30);
+  }
+  .overdue-tag.severe {
+    background: rgba(234,88,36,0.22); color: #ff6b3d;
+    border-color: rgba(234,88,36,0.45);
+    animation: overduePulse 2.5s ease-in-out infinite;
+  }
+  @keyframes overduePulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(234,88,36,0); }
+    50%     { box-shadow: 0 0 0 3px rgba(234,88,36,0.18); }
+  }
+
+  /* Card atrasado — barra lateral vermelha + leve tom no fundo */
+  .task-card.overdue::before { background: var(--orange-deep) !important; }
+  .task-card.overdue { background: linear-gradient(90deg, rgba(234,88,36,0.06), var(--bg-card) 40%); }
+  .task-card.overdue:hover { background: linear-gradient(90deg, rgba(234,88,36,0.10), var(--bg-card-hover) 40%); }
+  .task-card.overdue .task-activity { color: var(--text-primary); }
+  .task-card.overdue.severe::before { box-shadow: 0 0 8px rgba(234,88,36,0.6); }
+
+  /* Data de origem (D-N dias) exibida discretamente no card atrasado */
+  .original-date {
+    font-size: 0.58rem; color: var(--text-faint);
+    display: inline-flex; align-items: center; gap: 3px;
+  }
+
+  .task-right { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; flex-shrink: 0; }
+  .task-actions { display: flex; gap: 3px; opacity: 0; transition: opacity 0.15s; }
+  .action-btn { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s; }
+  .action-btn:hover { color: var(--text-primary); border-color: var(--navy-soft); }
+  .action-btn.danger:hover { color: var(--orange-deep); border-color: var(--orange-deep); }
+  .check-btn { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--text-faint); display: flex; align-items: center; justify-content: center; transition: all 0.18s; background: transparent; cursor: pointer; }
+  .check-btn:hover { border-color: var(--success); background: rgba(16,185,129,0.12); }
+  .check-btn.done { border-color: var(--success); background: rgba(16,185,129,0.25); }
+
+  /* ============================================================
+     RIGHT PANEL — stats + filters + grid
+  ============================================================ */
+  .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; flex-shrink: 0; }
+  .stat-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; display: flex; align-items: center; gap: 14px; transition: border-color 0.18s; }
+  .stat-card:hover { border-color: var(--border-strong); }
+  .stat-card.has-overdue-stat { border-color: rgba(234,88,36,0.35); background: linear-gradient(135deg, rgba(234,88,36,0.06), var(--bg-card) 60%); }
+  .stat-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .stat-icon.blue { background: rgba(29,63,128,0.25); color: var(--navy-soft); }
+  .stat-icon.green { background: rgba(16,185,129,0.18); color: var(--success); }
+  .stat-icon.orange { background: rgba(246,139,47,0.18); color: var(--orange); }
+  .stat-text { display: flex; flex-direction: column; gap: 2px; }
+  .stat-label { font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; }
+  .stat-value { font-family: 'JetBrains Mono', monospace; font-size: 1.3rem; font-weight: 500; color: var(--text-primary); line-height: 1; }
+  .stat-value.orange { color: var(--orange); }
+  .stat-value.green { color: var(--success); }
+  .stat-value.blue { color: var(--navy-soft); }
+
+  .filter-bar { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+  .search-wrap { flex: 1; position: relative; }
+  .search-wrap input { width: 100%; padding: 8px 11px 8px 34px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-primary); font-size: 0.78rem; outline: none; transition: all 0.2s; font-family: 'Montserrat', sans-serif; }
+  .search-wrap input:focus { border-color: var(--navy-soft); box-shadow: 0 0 0 3px rgba(90,125,167,0.12); }
+  .search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
+  .filter-select { padding: 8px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-primary); font-size: 0.76rem; outline: none; cursor: pointer; font-family: 'Montserrat', sans-serif; transition: all 0.2s; max-width: 180px; }
+  .filter-select:focus { border-color: var(--navy-soft); }
+
+  .panel-grid { display: grid; grid-template-columns: 1fr 300px; gap: 14px; flex: 1; min-height: 0; }
+  .panel-grid > div { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+
+  .calendar-wrap, .form-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .calendar-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .form-wrap { display: flex; flex-direction: column; overflow-y: auto; }
+
+  .cal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-shrink: 0; }
+  .cal-month { font-family: 'Playfair Display', serif; font-size: 1.1rem; color: var(--text-primary); font-weight: 600; letter-spacing: 0.01em; }
+  .cal-nav { display: flex; gap: 6px; }
+  .cal-nav-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.18s; }
+  .cal-nav-btn:hover { background: var(--bg-card-hover); color: var(--text-primary); border-color: var(--navy-soft); }
+  .cal-nav-btn.today-btn { width: auto; padding: 0 12px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; font-family: 'Montserrat', sans-serif; }
+
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; flex: 1; min-height: 0; }
+  .cal-day-label { font-size: 0.58rem; text-align: center; color: var(--text-faint); letter-spacing: 0.14em; text-transform: uppercase; padding: 4px 0 6px; font-weight: 700; }
+  .cal-day { border-radius: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; font-size: 0.8rem; font-weight: 500; color: var(--text-muted); position: relative; transition: all 0.15s; border: 1px solid transparent; min-height: 34px; }
+  .cal-day:hover { background: var(--bg-card-hover); color: var(--text-primary); border-color: var(--border-strong); }
+  .cal-day.today { color: var(--orange); font-weight: 700; border-color: var(--border-accent) !important; background: rgba(246,139,47,0.06); }
+  .cal-day.has-tasks { color: var(--text-primary); font-weight: 600; }
+  .cal-day.selected { background: rgba(29,63,128,0.30); border-color: var(--navy-soft) !important; color: var(--text-primary); }
+  .cal-day.other-month { opacity: 0.22; cursor: default; }
+  .task-dot-wrap { display: flex; gap: 3px; position: absolute; bottom: 4px; }
+  .task-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--navy-soft); }
+  .task-dot.orange { background: var(--orange); }
+  .task-dot.green { background: var(--success); }
+  .task-dot.red { background: var(--orange-deep); box-shadow: 0 0 4px rgba(234,88,36,0.5); }
+  /* Dia com atraso recebe leve halo no calendário */
+  .cal-day.has-overdue::before {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    border-radius: 6px;
+    border: 1px dashed rgba(234,88,36,0.35);
+    pointer-events: none;
+  }
+
+  /* ============================================================
+     FORM
+  ============================================================ */
+  .form-title { font-size: 0.85rem; font-weight: 600; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; letter-spacing: 0.01em; }
+  .form-group { margin-bottom: 9px; }
+  .form-label { font-size: 0.6rem; letter-spacing: 0.13em; text-transform: uppercase; color: var(--text-faint); font-weight: 700; display: block; margin-bottom: 5px; }
+  .form-input { width: 100%; padding: 8px 11px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text-primary); font-family: 'Montserrat', sans-serif; font-size: 0.78rem; transition: all 0.18s; outline: none; }
+  .form-input:focus { border-color: var(--navy-soft); box-shadow: 0 0 0 3px rgba(90,125,167,0.12); }
+  .form-input::placeholder { color: var(--text-faint); }
+  textarea.form-input { resize: vertical; min-height: 54px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .btn-submit { width: 100%; padding: 10px; border-radius: 8px; background: linear-gradient(135deg, var(--navy), var(--navy-soft)); color: white; font-weight: 600; font-size: 0.78rem; border: none; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; letter-spacing: 0.02em; }
+  .btn-submit:hover { transform: translateY(-1px); box-shadow: 0 4px 16px rgba(29,63,128,0.4); }
+  .btn-submit.editing { background: linear-gradient(135deg, var(--orange), var(--orange-deep)); }
+  .btn-submit.editing:hover { box-shadow: 0 4px 16px rgba(246,139,47,0.4); }
+  .btn-secondary { width: 100%; padding: 8px; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 0.74rem; border: 1px solid var(--border); cursor: pointer; transition: all 0.2s; margin-top: 6px; font-family: 'Montserrat', sans-serif; }
+  .btn-secondary:hover { color: var(--text-primary); border-color: var(--navy-soft); }
+
+  .checkbox-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; }
+  .checkbox-row input[type="checkbox"] { accent-color: var(--orange); width: 14px; height: 14px; cursor: pointer; }
+  .checkbox-row label { font-size: 0.75rem; color: var(--text-muted); cursor: pointer; }
+
+  /* ============================================================
+     MODAL — Edição via clique no dia do calendário
+  ============================================================ */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(7,9,30,0.78); z-index: 9000; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.22s; backdrop-filter: blur(4px); }
+  .modal-overlay.show { opacity: 1; pointer-events: auto; }
+  .modal-box { background: var(--bg-secondary); border: 1px solid var(--border-strong); border-radius: 14px; padding: 24px; max-width: 560px; width: 92%; max-height: 82vh; overflow-y: auto; transform: scale(0.96); transition: transform 0.22s; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+  .modal-overlay.show .modal-box { transform: scale(1); }
+  .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .modal-title { font-family: 'Playfair Display', serif; font-size: 1.2rem; color: var(--text-primary); font-weight: 600; }
+  .modal-subtitle { font-size: 0.72rem; color: var(--text-muted); margin-bottom: 18px; letter-spacing: 0.04em; }
+  .modal-close { background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 6px; line-height: 1; transition: color 0.15s; display: flex; align-items: center; }
+  .modal-close:hover { color: var(--text-primary); }
+
+  .modal-task-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  .modal-task-item {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    transition: all 0.15s;
+  }
+  .modal-task-item:hover { border-color: var(--navy-soft); background: var(--bg-card-hover); }
+  .modal-task-item.done { opacity: 0.55; }
+  .modal-task-item.done .mti-text { text-decoration: line-through; }
+  .modal-task-header { display: flex; align-items: flex-start; gap: 10px; }
+  .mti-text { font-size: 0.83rem; color: var(--text-primary); line-height: 1.45; flex: 1; }
+  .mti-meta { display: flex; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+  .mti-actions { display: flex; gap: 4px; flex-shrink: 0; }
+
+  .modal-empty { padding: 28px 12px; text-align: center; color: var(--text-faint); font-size: 0.8rem; }
+
+  .modal-add-btn {
+    width: 100%; padding: 11px; border-radius: 9px;
+    background: rgba(246,139,47,0.08); color: var(--orange);
+    border: 1px dashed var(--border-accent); cursor: pointer;
+    font-size: 0.78rem; font-weight: 600; transition: all 0.18s;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    font-family: 'Montserrat', sans-serif;
+  }
+  .modal-add-btn:hover { background: rgba(246,139,47,0.16); border-color: var(--orange); }
+
+  /* Confirm modal */
+  .confirm-modal .modal-box { max-width: 380px; }
+  .confirm-text { font-size: 0.82rem; color: var(--text-muted); margin: 8px 0 18px; line-height: 1.5; white-space: pre-line; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .modal-btn { padding: 7px 14px; border-radius: 7px; font-size: 0.75rem; font-weight: 600; border: 1px solid var(--border); background: transparent; color: var(--text-primary); cursor: pointer; transition: all 0.15s; font-family: 'Montserrat', sans-serif; }
+  .modal-btn:hover { background: var(--bg-card-hover); }
+  .modal-btn.danger { background: var(--orange-deep); border-color: var(--orange-deep); color: white; }
+  .modal-btn.danger:hover { opacity: 0.9; }
+
+  /* ============================================================
+     TOAST + ANIMATIONS + EMPTY STATES
+  ============================================================ */
+  #toast { position: fixed; bottom: 20px; right: 20px; z-index: 9999; background: var(--bg-card); border: 1px solid var(--border-strong); padding: 10px 16px; border-radius: 9px; font-size: 0.76rem; color: var(--text-primary); box-shadow: 0 10px 40px rgba(0,0,0,0.4); transform: translateY(80px); opacity: 0; transition: all 0.3s ease; }
+  #toast.show { transform: translateY(0); opacity: 1; }
+
+  @keyframes slideIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  .animate-in { animation: slideIn 0.22s ease forwards; }
+  .empty { padding: 20px 12px; text-align: center; color: var(--text-faint); font-size: 0.72rem; }
+
+  /* Light theme tweaks */
+  [data-theme="light"] body { background: #eef1f7; }
+  [data-theme="light"] .form-input { background: #f8fafc; }
+  [data-theme="light"] .search-wrap input { background: #ffffff; }
+  [data-theme="light"] .modal-overlay { background: rgba(28,31,78,0.5); }
+</style>
+</head>
+
+<body>
+
+<!-- LOADING -->
+<div id="loading-screen">
+  <img class="brand-logo" id="loading-logo" style="height:36px;opacity:0.92;" alt="SRM Empírica"/>
+  <div style="font-size:0.6rem;letter-spacing:0.22em;color:var(--text-muted);text-transform:uppercase;">Calendário · Operações</div>
+  <div class="loading-bar"><div class="loading-fill"></div></div>
+  <div id="loading-msg" style="font-size:0.6rem;color:var(--text-faint);letter-spacing:0.15em;text-transform:uppercase;">Conectando ao repositório...</div>
+</div>
+
+<!-- TOAST -->
+<div id="toast"><span id="toast-msg"></span></div>
+
+<!-- MODAL: Dia (lista de tarefas do dia + ações) -->
+<div class="modal-overlay" id="day-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="day-modal-title">Atividades do dia</div>
+        <div class="modal-subtitle" id="day-modal-subtitle"></div>
+      </div>
+      <button class="modal-close" onclick="closeDayModal()"><i data-lucide="x" style="width:18px;height:18px;"></i></button>
+    </div>
+    <div class="modal-task-list" id="day-modal-list"></div>
+    <button class="modal-add-btn" onclick="addTaskForSelectedDate()">
+      <i data-lucide="plus" style="width:14px;height:14px;"></i>
+      Adicionar atividade para este dia
+    </button>
+  </div>
+</div>
+
+<!-- MODAL: Confirmação -->
+<div class="modal-overlay confirm-modal" id="confirm-modal">
+  <div class="modal-box">
+    <div class="modal-title" id="confirm-title">Confirmar</div>
+    <div class="confirm-text" id="confirm-text">Tem certeza?</div>
+    <div class="modal-actions">
+      <button class="modal-btn" onclick="closeConfirm()">Cancelar</button>
+      <button class="modal-btn danger" id="confirm-ok">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<!-- HEADER -->
+<header id="header">
+  <div class="header-brand">
+    <img class="brand-logo" id="header-logo" alt="SRM Empírica"/>
+    <div class="brand-divider"></div>
+    <div class="brand-info">
+      <div class="brand-title">Calendário — Operações</div>
+      <div class="brand-sub">Painel Operacional</div>
+    </div>
+  </div>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <div id="sync-badge" class="sync-badge"><div class="sync-dot"></div><span id="sync-text">Sincronizado</span></div>
+    <div id="live-clock" style="font-family:'JetBrains Mono',monospace;font-size:0.72rem;color:var(--text-muted);"></div>
+    <button class="icon-btn" id="refresh-btn" title="Atualizar dados"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i></button>
+    <button class="icon-btn" id="theme-toggle" title="Alternar tema"><i data-lucide="sun" style="width:14px;height:14px;"></i></button>
+    <button class="icon-btn" id="export-btn" title="Exportar CSV"><i data-lucide="download" style="width:14px;height:14px;"></i></button>
+  </div>
+</header>
+
+<!-- MAIN -->
+<main id="main">
+  <aside id="left-panel">
+    <div class="day-section d0-section">
+      <div class="day-header">
+        <div>
+          <div class="day-badge d0"><i data-lucide="zap" style="width:9px;height:9px;"></i> D0 — Hoje</div>
+          <div id="today-date-label" class="day-meta"></div>
+        </div>
+        <div id="d0-count" class="task-count-badge">0</div>
+      </div>
+      <div class="day-list" id="d0-list"></div>
+    </div>
+
+    <div class="day-section d1-section">
+      <div class="day-header">
+        <div>
+          <div class="day-badge d1"><i data-lucide="calendar-clock" style="width:9px;height:9px;"></i> D+1 — Amanhã</div>
+          <div id="tomorrow-date-label" class="day-meta"></div>
+        </div>
+        <div id="d1-count" class="task-count-badge">0</div>
+      </div>
+      <div class="day-list" id="d1-list"></div>
+    </div>
+  </aside>
+
+  <section id="right-panel">
+    <div class="stats-row" id="stats-row"></div>
+
+    <div class="filter-bar">
+      <div class="search-wrap">
+        <span class="search-icon"><i data-lucide="search" style="width:13px;height:13px;"></i></span>
+        <input type="text" id="search-input" placeholder="Buscar atividade, fundo ou time..." />
+      </div>
+      <select class="filter-select" id="team-filter">
+        <option value="">Todos os times</option>
+        <option value="Middle Office">Middle Office</option>
+        <option value="Controladoria">Controladoria</option>
+        <option value="Lastro">Lastro</option>
+      </select>
+      <select class="filter-select" id="fund-filter">
+        <option value="">Todos os fundos</option>
+      </select>
+      <button class="icon-btn" id="clear-search-btn" title="Limpar filtros"><i data-lucide="x" style="width:13px;height:13px;"></i></button>
+    </div>
+
+    <div class="panel-grid">
+      <div>
+        <div class="calendar-wrap">
+          <div class="cal-header">
+            <div class="cal-month" id="cal-month-label">—</div>
+            <div class="cal-nav">
+              <button class="cal-nav-btn" id="prev-month"><i data-lucide="chevron-left" style="width:13px;height:13px;"></i></button>
+              <button class="cal-nav-btn today-btn" id="today-btn">HOJ</button>
+              <button class="cal-nav-btn" id="next-month"><i data-lucide="chevron-right" style="width:13px;height:13px;"></i></button>
+            </div>
+          </div>
+          <div class="cal-grid" id="cal-grid"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="form-wrap">
+          <div class="form-title">
+            <i data-lucide="plus-circle" style="width:15px;height:15px;color:var(--orange);"></i>
+            <span id="form-mode-title">Nova Atividade</span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Data</label>
+            <input type="date" class="form-input" id="form-date" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Atividade</label>
+            <textarea class="form-input" id="form-activity" rows="2" placeholder="Descreva a atividade..."></textarea>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Fundo</label>
+              <input type="text" class="form-input" id="form-fund" placeholder="Ex: FIDC MEZZO" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Time</label>
+              <select class="form-input" id="form-team">
+                <option value="Middle Office">Middle Office</option>
+                <option value="Controladoria">Controladoria</option>
+                <option value="Lastro">Lastro</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="checkbox-row">
+            <input type="checkbox" id="form-recurrence-enabled" />
+            <label for="form-recurrence-enabled">Repetir mensalmente</label>
+          </div>
+
+          <div class="form-row" id="recurrence-options" style="display:none;">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Repetições</label>
+              <input type="number" class="form-input" id="form-recurrence-count" min="2" max="24" value="6" />
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Frequência</label>
+              <select class="form-input" id="form-recurrence-freq">
+                <option value="monthly">Mensal</option>
+                <option value="weekly">Semanal</option>
+                <option value="biweekly">Quinzenal</option>
+              </select>
+            </div>
+          </div>
+
+          <button class="btn-submit" id="form-submit" style="margin-top:6px;">
+            <i data-lucide="save" style="width:13px;height:13px;"></i>
+            <span id="form-submit-label">Salvar Atividade</span>
+          </button>
+          <button class="btn-secondary" id="form-cancel" style="display:none;">Cancelar edição</button>
+
+          <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:0.6rem;color:var(--text-faint);line-height:1.5;display:flex;gap:6px;align-items:flex-start;">
+            <i data-lucide="users" style="width:10px;height:10px;flex-shrink:0;margin-top:1px;"></i>
+            <span id="storage-mode-msg">Verificando armazenamento...</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ============================================================
+// LOGO (base64) — injeta no DOM
+// ============================================================
+const LOGO_SRC = 'data:image/jpeg;base64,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';
+document.getElementById('header-logo').src = LOGO_SRC;
+document.getElementById('loading-logo').src = LOGO_SRC;
+
+// ============================================================
+// CONFIGURAÇÃO SUPABASE
+// Para usar com seus colegas, preencha os dois valores abaixo
+// com os dados do seu projeto Supabase (Settings → API).
+// Enquanto estiverem em branco, o sistema cai automaticamente
+// para localStorage (modo local, sem compartilhamento).
+// ============================================================
+
+const SUPABASE_CONFIG = {
+  url: 'https://vwhndlsoglzlrllhjoej.supabase.co',   // ← cole aqui a Project URL
+  anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ3aG5kbHNvZ2x6bHJsbGhqb2VqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzMDE5MDgsImV4cCI6MjA5NDg3NzkwOH0.K2azWV8tNgrWtsRyXUnyR4w9sQnuPFZoFUYBS33j2-I',   // ← cole aqui a anon public key
+  table: 'tasks'                             // ← nome da tabela (mantenha 'tasks')
+};
+
+// ============================================================
+// CAMADA DE API — três adapters possíveis:
+//   • supabase  → backend real, compartilhado entre todos os usuários
+//   • shared    → window.storage do Claude Artifacts (legado)
+//   • local     → localStorage (fallback quando nada está configurado)
+// A interface pública (api.listTasks, api.createTasks, etc.) é
+// a mesma para todos os adapters.
+// ============================================================
+
+const TASKS_KEY = 'mo:tasks';
+
+const SUPABASE_READY =
+  SUPABASE_CONFIG.url &&
+  SUPABASE_CONFIG.anonKey &&
+  !SUPABASE_CONFIG.url.includes('SEU-PROJETO') &&
+  !SUPABASE_CONFIG.anonKey.includes('SUA_CHAVE');
+
+const HAS_SHARED_STORAGE = typeof window !== 'undefined'
+  && typeof window.storage !== 'undefined'
+  && typeof window.storage.get === 'function';
+
+// ------------------------------------------------------------
+// Adapter Supabase — usa a API REST do PostgREST diretamente,
+// sem precisar de SDK externo. Mais leve, sem dependências.
+// ------------------------------------------------------------
+function makeSupabaseAdapter() {
+  const baseUrl = `${SUPABASE_CONFIG.url}/rest/v1/${SUPABASE_CONFIG.table}`;
+  const headers = {
+    'apikey': SUPABASE_CONFIG.anonKey,
+    'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
+    'Content-Type': 'application/json',
+    'Prefer': 'return=representation'
+  };
+
+  async function request(method, path = '', body = null) {
+    const url = baseUrl + path;
+    const opts = { method, headers };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Supabase ${method} ${res.status}: ${errText}`);
+    }
+    if (res.status === 204) return null;
+    return res.json();
+  }
+
+  return {
+    mode: 'supabase',
+    async listAll() {
+      // Retorna todos os registros ordenados por data
+      return await request('GET', '?select=*&order=date.asc');
+    },
+    async insertMany(rows) {
+      return await request('POST', '', rows);
+    },
+    async update(id, patch) {
+      const res = await request('PATCH', `?id=eq.${encodeURIComponent(id)}`, patch);
+      return res && res[0];
+    },
+    async remove(id) {
+      await request('DELETE', `?id=eq.${encodeURIComponent(id)}`);
+      return true;
+    }
+  };
+}
+
+// ------------------------------------------------------------
+// Adapter local — localStorage / window.storage
+// Mesma interface do supabase adapter, para que api.* funcione
+// sem precisar saber qual backend está ativo.
+// ------------------------------------------------------------
+function makeKeyValueAdapter(kvImpl) {
+  return {
+    mode: kvImpl.mode,
+    async listAll() {
+      const raw = await kvImpl.get(TASKS_KEY);
+      if (!raw) return [];
+      try { return JSON.parse(raw); } catch { return []; }
+    },
+    async _saveAll(tasks) {
+      await kvImpl.set(TASKS_KEY, JSON.stringify(tasks));
+    },
+    async insertMany(rows) {
+      const list = await this.listAll();
+      const merged = [...list, ...rows];
+      await this._saveAll(merged);
+      return rows;
+    },
+    async update(id, patch) {
+      const list = await this.listAll();
+      const idx = list.findIndex(t => t.id === id);
+      if (idx === -1) throw new Error('Tarefa não encontrada');
+      list[idx] = { ...list[idx], ...patch };
+      await this._saveAll(list);
+      return list[idx];
+    },
+    async remove(id) {
+      const list = await this.listAll();
+      await this._saveAll(list.filter(t => t.id !== id));
+      return true;
+    }
+  };
+}
+
+const kvLocal = HAS_SHARED_STORAGE
+  ? {
+      mode: 'shared',
+      async get(key) {
+        try {
+          const res = await window.storage.get(key, true);
+          return res ? res.value : null;
+        } catch (e) { return null; }
+      },
+      async set(key, value) { await window.storage.set(key, value, true); }
+    }
+  : {
+      mode: 'local',
+      async get(key) { return localStorage.getItem(key); },
+      async set(key, value) { localStorage.setItem(key, value); }
+    };
+
+const storageAdapter = SUPABASE_READY
+  ? makeSupabaseAdapter()
+  : makeKeyValueAdapter(kvLocal);
+
+// ------------------------------------------------------------
+// API pública — sempre a mesma assinatura, independente do adapter
+// ------------------------------------------------------------
+const api = {
+  async listTasks() {
+    return await storageAdapter.listAll();
+  },
+  async createTasks(taskArr) {
+    const now = new Date().toISOString();
+    const rows = taskArr.map(t => ({
+      // Para Supabase: id é gerado pelo banco (uuid) — não enviamos
+      // Para local: precisamos gerar id manualmente
+      ...(storageAdapter.mode !== 'supabase' && {
+        id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2,7)
+      }),
+      date: t.date,
+      activity: t.activity,
+      fund: t.fund,
+      team: t.team,
+      done: false,
+      created_at: now,
+      ...(t.recurrenceGroup && { recurrence_group: t.recurrenceGroup }),
+      ...(t.recurrenceFreq && { recurrence_freq: t.recurrenceFreq })
+    }));
+    return await storageAdapter.insertMany(rows);
+  },
+  async updateTask(id, patch) {
+    // Normaliza nomes camelCase → snake_case para Supabase
+    const dbPatch = { ...patch };
+    if ('doneAt' in dbPatch) { dbPatch.done_at = dbPatch.doneAt; delete dbPatch.doneAt; }
+    if ('updatedAt' in dbPatch) { dbPatch.updated_at = dbPatch.updatedAt; delete dbPatch.updatedAt; }
+    dbPatch.updated_at = new Date().toISOString();
+    return await storageAdapter.update(id, dbPatch);
+  },
+  async deleteTask(id) {
+    return await storageAdapter.remove(id);
+  },
+  async toggleDone(id) {
+    const list = await this.listTasks();
+    const t = list.find(x => String(x.id) === String(id));
+    if (!t) return null;
+    return this.updateTask(id, {
+      done: !t.done,
+      done_at: !t.done ? new Date().toISOString() : null
+    });
+  }
+};
+
+// ============================================================
+// SEED DATA
+// ============================================================
+
+const initialTasks = [
+  { date:"2026-06-01", activity:"Acompanhar a liberação da cota dos fundos passíveis de come cotas", fund:"ANALISAR", team:"Middle Office" },
+  { date:"2026-06-01", activity:"Atualizar Reserva de caixa", fund:"TODOS", team:"Middle Office" },
+  { date:"2026-06-01", activity:"Confirmar pagamento da Confissão de Dívida", fund:"FIP NV", team:"Middle Office" },
+  { date:"2026-06-01", activity:"Encaminhar os PUs para o time de Análise da amortização realizada", fund:"FIP NV", team:"Middle Office" },
+  { date:"2026-06-01", activity:"Enviar taxas mínimas de cessão", fund:"FIDC MEZZO", team:"Middle Office" },
+  { date:"2026-06-01", activity:"Enviar taxas mínimas de cessão", fund:"FIDC OPORTUNA", team:"Middle Office" },
+  { date:"2026-06-02", activity:"Acompanhar pagamento de Come Cotas", fund:"ANALISAR", team:"Middle Office" },
+  { date:"2026-06-02", activity:"Enviar os valores para faturamento das notas fiscais das taxas de Gestão e Cobranças", fund:"TODOS", team:"Middle Office" },
+  { date:"2026-06-03", activity:"Receber todo o faturamento e encaminhar para os administradores pagarem", fund:"TODOS", team:"Middle Office" },
+  { date:"2026-06-03", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC HOME EQUITY", team:"Middle Office" },
+  { date:"2026-06-05", activity:"Acompanhar pagamento da amortização", fund:"FIDC HOME EQUITY", team:"Middle Office" },
+  { date:"2026-06-05", activity:"Incluir todas as taxas na planilha de Despesas para garantir que no 5 DU tenha caixa suficiente", fund:"TODOS", team:"Middle Office" },
+  { date:"2026-06-05", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC BEFLY", team:"Middle Office" },
+  { date:"2026-06-05", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC CONDOCONTA", team:"Middle Office" },
+  { date:"2026-06-08", activity:"Acompanhar pagamento da amortização", fund:"FIDC MEZZO", team:"Middle Office" },
+  { date:"2026-06-08", activity:"Conciliar a planilha de Receitas", fund:"TODOS", team:"Middle Office" },
+  { date:"2026-06-09", activity:"Encaminhar os PUs para o time de Análise da amortização realizada", fund:"FIDC BEFLY", team:"Middle Office" },
+  { date:"2026-06-09", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC BIZ CAPITAL PME", team:"Middle Office" },
+  { date:"2026-06-10", activity:"Acompanhar pagamento da amortização", fund:"FIDC FUTURO III", team:"Middle Office" },
+  { date:"2026-06-10", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC A55 SAAS", team:"Middle Office" },
+  { date:"2026-06-11", activity:"Acompanhar pagamento da amortização", fund:"FIDC A55 SAAS", team:"Middle Office" },
+  { date:"2026-06-11", activity:"Encaminhar os PUs para o time de Análise da amortização realizada", fund:"FIDC BIZ CAPITAL PME", team:"Middle Office" },
+  { date:"2026-06-12", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC OPEN", team:"Middle Office" },
+  { date:"2026-06-12", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC OPORTUNA", team:"Middle Office" },
+  { date:"2026-06-15", activity:"Acompanhar pagamento da amortização", fund:"FIDC OPEN", team:"Middle Office" },
+  { date:"2026-06-15", activity:"Envio do Informe Mensal CVM para os fundos de Distribuição interna com ofertas abertas", fund:"ANALISAR", team:"Middle Office" },
+  { date:"2026-06-16", activity:"Encaminhar os PUs para o time de Análise da amortização realizada", fund:"FIDC OPEN", team:"Middle Office" },
+  { date:"2026-06-29", activity:"Solicitar a criação do evento de Amortização", fund:"FIDC A55 SAAS", team:"Middle Office" },
+  { date:"2026-06-30", activity:"Acompanhar pagamento da amortização", fund:"FIDC A55 SAAS", team:"Middle Office" },
+  { date:"2026-06-30", activity:"Aprovar pontos", fund:"TODOS", team:"Middle Office" }
+];
+
+async function seedIfEmpty() {
+  const existing = await api.listTasks();
+  if (existing && existing.length > 0) return existing;
+  // Usa api.createTasks que sabe falar com o adapter ativo
+  await api.createTasks(initialTasks);
+  return await api.listTasks();
+}
+
+// ============================================================
+// STATE
+// ============================================================
+
+let tasks = [];
+let selectedDate = null;
+let calYear, calMonth;
+let searchQuery = '';
+let fundFilter = '';
+let teamFilter = '';
+let editingId = null;
+
+// ============================================================
+// UTILS
+// ============================================================
+
+function todayStr() { return new Date().toISOString().split('T')[0]; }
+function tomorrowStr() { const d = new Date(); d.setDate(d.getDate()+1); return d.toISOString().split('T')[0]; }
+function formatDateBR(s) { if (!s) return ''; const [y,m,d]=s.split('-'); return `${d}/${m}/${y}`; }
+function formatDateLong(s) {
+  if (!s) return '';
+  const [y,m,d] = s.split('-').map(Number);
+  const date = new Date(y, m-1, d);
+  const weekdays = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+  const months = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  return `${weekdays[date.getDay()]}, ${d} de ${months[m-1]} de ${y}`;
+}
+function formatMonthLabel(y, m) {
+  const names = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  return `${names[m]} ${y}`;
+}
+function getDaysInMonth(y,m) { return new Date(y,m+1,0).getDate(); }
+function getFirstDayOfMonth(y,m) { return new Date(y,m,1).getDay(); }
+function addDaysToDateStr(dateStr, days) {
+  const [y,m,d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m-1, d);
+  dt.setDate(dt.getDate() + days);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth()+1).padStart(2,'0');
+  const dd = String(dt.getDate()).padStart(2,'0');
+  return `${yy}-${mm}-${dd}`;
+}
+function addMonthsToDateStr(dateStr, months) {
+  const [y,m,d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m-1, d);
+  dt.setMonth(dt.getMonth() + months);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth()+1).padStart(2,'0');
+  const dd = String(dt.getDate()).padStart(2,'0');
+  return `${yy}-${mm}-${dd}`;
+}
+function getTasksForDate(d) { return tasks.filter(t => t.date === d); }
+
+// ============================================================
+// LÓGICA DE ATRASO
+// Tarefas pendentes com data anterior a hoje permanecem visíveis
+// em D0 até serem marcadas como concluídas. A data original é
+// preservada (importante para auditoria/histórico).
+// ============================================================
+
+function daysBetween(dateStrA, dateStrB) {
+  // Diferença em dias considerando apenas a parte da data (sem hora)
+  const [ya,ma,da] = dateStrA.split('-').map(Number);
+  const [yb,mb,db] = dateStrB.split('-').map(Number);
+  const a = Date.UTC(ya, ma-1, da);
+  const b = Date.UTC(yb, mb-1, db);
+  return Math.round((b - a) / 86400000);
+}
+
+function getOverdueDays(task) {
+  // Retorna nº de dias de atraso (>=1 = atrasada). 0 = no prazo / no dia.
+  if (task.done) return 0;
+  const diff = daysBetween(task.date, todayStr());
+  return diff > 0 ? diff : 0;
+}
+
+function isOverdue(task) { return getOverdueDays(task) > 0; }
+
+// Tarefas que devem aparecer em D0:
+//  • todas com data == hoje
+//  • todas pendentes com data < hoje (carregam para a frente)
+function getTasksForToday() {
+  const today = todayStr();
+  return tasks.filter(t => {
+    if (t.date === today) return true;
+    if (!t.done && daysBetween(t.date, today) > 0) return true;
+    return false;
+  }).sort((a, b) => {
+    // Atrasadas primeiro (mais antigas no topo), depois as de hoje
+    const oa = getOverdueDays(a);
+    const ob = getOverdueDays(b);
+    if (oa !== ob) return ob - oa;
+    return a.date.localeCompare(b.date);
+  });
+}
+
+function filteredTasks() {
+  return tasks.filter(t => {
+    const q = searchQuery.toLowerCase();
+    const matchQ = !q || t.activity.toLowerCase().includes(q) || t.fund.toLowerCase().includes(q) || (t.team||'').toLowerCase().includes(q);
+    const matchF = !fundFilter || t.fund === fundFilter;
+    const matchT = !teamFilter || t.team === teamFilter;
+    return matchQ && matchF && matchT;
+  });
+}
+function uniqueFunds() { return [...new Set(tasks.map(t => t.fund))].sort(); }
+function escapeHtml(str) {
+  if (str == null) return '';
+  return String(str).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+// ============================================================
+// SYNC INDICATOR
+// ============================================================
+
+function setSyncState(state, msg) {
+  const badge = document.getElementById('sync-badge');
+  const text = document.getElementById('sync-text');
+  badge.classList.remove('syncing','error');
+  if (state === 'syncing') { badge.classList.add('syncing'); text.textContent = msg || 'Sincronizando'; }
+  else if (state === 'error') { badge.classList.add('error'); text.textContent = msg || 'Erro'; }
+  else {
+    let label;
+    if (storageAdapter.mode === 'supabase') label = msg || 'Online';
+    else if (storageAdapter.mode === 'shared') label = msg || 'Compartilhado';
+    else label = msg || 'Local';
+    text.textContent = label;
+  }
+}
+
+function updateStorageModeMessage() {
+  const el = document.getElementById('storage-mode-msg');
+  if (!el) return;
+  if (storageAdapter.mode === 'supabase') {
+    el.innerHTML = '<strong style="color:var(--success);">Banco compartilhado</strong> — dados sincronizados em tempo real entre todos os usuários do time.';
+  } else if (storageAdapter.mode === 'shared') {
+    el.textContent = 'Dados compartilhados via Claude Artifacts — visíveis para todos os usuários com acesso ao link.';
+  } else {
+    el.innerHTML = '<strong style="color:var(--orange);">Modo local</strong> — dados salvos apenas neste navegador. Configure o Supabase no início do script para compartilhar com o time.';
+  }
+}
+
+// ============================================================
+// RENDER — SIDEBAR D0/D+1
+// ============================================================
+
+function renderTaskCard(t, cssClass, idx) {
+  const isAll = t.fund === 'TODOS' || t.fund === 'ANALISAR';
+  const isSelected = editingId === t.id;
+  const overdue = getOverdueDays(t);
+  const isSevereOverdue = overdue >= 3;
+  const teamTagColor = ({
+    'Middle Office': 'border-color:rgba(90,125,167,0.4);color:var(--navy-soft);',
+    'Controladoria': 'border-color:rgba(246,139,47,0.4);color:var(--orange);',
+    'Lastro': 'border-color:rgba(16,185,129,0.4);color:var(--success);'
+  })[t.team] || '';
+  const recurIcon = t.recurrenceGroup ? `<span class="recur-tag" title="Recorrente"><i data-lucide="repeat" style="width:9px;height:9px;"></i></span>` : '';
+  const overdueBadge = overdue > 0
+    ? `<span class="overdue-tag ${isSevereOverdue?'severe':''}" title="Pendente desde ${formatDateBR(t.date)}">
+         <i data-lucide="alert-triangle" style="width:9px;height:9px;"></i>
+         Atrasada ${overdue}d
+       </span>`
+    : '';
+  const originalDate = overdue > 0
+    ? `<span class="original-date" title="Data original"><i data-lucide="calendar" style="width:9px;height:9px;"></i>${formatDateBR(t.date)}</span>`
+    : '';
+  const classes = [
+    'task-card', cssClass,
+    t.done ? 'done' : '',
+    isSelected ? 'selected' : '',
+    overdue > 0 ? 'overdue' : '',
+    isSevereOverdue ? 'severe' : '',
+    'animate-in'
+  ].filter(Boolean).join(' ');
+  return `
+    <div class="${classes}" style="animation-delay:${idx*30}ms" data-id="${t.id}" onclick="openDayModal('${t.date}')">
+      <div class="task-row">
+        <div class="task-content">
+          <div class="task-activity">${escapeHtml(t.activity)}</div>
+          <div class="task-meta-row">
+            <span class="fund-tag ${isAll?'highlight':''}">${escapeHtml(t.fund)}</span>
+            ${t.team ? `<span class="team-tag" style="${teamTagColor}">${escapeHtml(t.team)}</span>` : ''}
+            ${overdueBadge}
+            ${originalDate}
+            ${recurIcon}
+          </div>
+        </div>
+        <div class="task-right">
+          <button class="check-btn ${t.done?'done':''}" onclick="event.stopPropagation();handleToggle('${t.id}')" title="${t.done?'Reabrir':'Concluir'}">
+            ${t.done ? '<i data-lucide="check" style="width:11px;height:11px;color:#10b981;"></i>' : ''}
+          </button>
+          <div class="task-actions">
+            <button class="action-btn" onclick="event.stopPropagation();handleEdit('${t.id}')" title="Editar"><i data-lucide="pencil" style="width:11px;height:11px;"></i></button>
+            <button class="action-btn danger" onclick="event.stopPropagation();handleDelete('${t.id}')" title="Excluir"><i data-lucide="trash-2" style="width:11px;height:11px;"></i></button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderDayList(containerId, date, cssClass) {
+  const el = document.getElementById(containerId);
+  const dayTasks = getTasksForDate(date);
+  if (!dayTasks.length) { el.innerHTML = '<div class="empty">Nenhuma atividade.</div>'; return 0; }
+  el.innerHTML = dayTasks.map((t,i) => renderTaskCard(t, cssClass, i)).join('');
+  lucide.createIcons();
+  return dayTasks.length;
+}
+
+// D0 inclui hoje + tarefas pendentes vencidas (carregam até concluir)
+function renderD0List() {
+  const el = document.getElementById('d0-list');
+  const dayTasks = getTasksForToday();
+  if (!dayTasks.length) { el.innerHTML = '<div class="empty">Nenhuma atividade.</div>'; return 0; }
+  el.innerHTML = dayTasks.map((t,i) => renderTaskCard(t, 'd0', i)).join('');
+  lucide.createIcons();
+  return dayTasks.length;
+}
+
+function renderSidebar() {
+  const today = todayStr();
+  const tomorrow = tomorrowStr();
+  document.getElementById('today-date-label').textContent = formatDateBR(today);
+  document.getElementById('tomorrow-date-label').textContent = formatDateBR(tomorrow);
+  document.getElementById('d0-count').textContent = renderD0List();
+  document.getElementById('d1-count').textContent = renderDayList('d1-list', tomorrow, 'd1');
+}
+
+// ============================================================
+// RENDER — STATS
+// ============================================================
+
+function renderStats() {
+  const today = todayStr();
+  const total = tasks.length;
+  const done = tasks.filter(t => t.done).length;
+  const todayPending = tasks.filter(t => t.date === today && !t.done).length;
+  const overdueCount = tasks.filter(t => !t.done && daysBetween(t.date, today) > 0).length;
+  document.getElementById('stats-row').innerHTML = `
+    <div class="stat-card">
+      <div class="stat-icon blue"><i data-lucide="list-checks" style="width:16px;height:16px;"></i></div>
+      <div class="stat-text"><div class="stat-label">Total</div><div class="stat-value blue">${total}</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon orange"><i data-lucide="alert-circle" style="width:16px;height:16px;"></i></div>
+      <div class="stat-text"><div class="stat-label">Pendentes hoje</div><div class="stat-value orange">${todayPending}</div></div>
+    </div>
+    <div class="stat-card ${overdueCount > 0 ? 'has-overdue-stat' : ''}">
+      <div class="stat-icon" style="background:rgba(234,88,36,0.18);color:var(--orange-deep);"><i data-lucide="alert-triangle" style="width:16px;height:16px;"></i></div>
+      <div class="stat-text"><div class="stat-label">Em atraso</div><div class="stat-value" style="color:var(--orange-deep);">${overdueCount}</div></div>
+    </div>`;
+  lucide.createIcons();
+}
+
+// ============================================================
+// RENDER — CALENDAR
+// ============================================================
+
+function renderCalendar() {
+  const today = todayStr();
+  document.getElementById('cal-month-label').textContent = formatMonthLabel(calYear, calMonth);
+  const days = getDaysInMonth(calYear, calMonth);
+  const firstDay = getFirstDayOfMonth(calYear, calMonth);
+  const startOffset = (firstDay + 6) % 7;
+  const dayLabels = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+  let html = dayLabels.map(d => `<div class="cal-day-label">${d}</div>`).join('');
+  const prevDays = getDaysInMonth(calYear, calMonth - 1 < 0 ? 11 : calMonth - 1);
+  for (let i = startOffset - 1; i >= 0; i--) html += `<div class="cal-day other-month">${prevDays - i}</div>`;
+
+  const ft = filteredTasks();
+  const today_ = today;
+  for (let d = 1; d <= days; d++) {
+    const dateStr = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const dayTasks = ft.filter(t => t.date === dateStr);
+    const isToday = dateStr === today_;
+    const isSel = dateStr === selectedDate;
+    const hasDone = dayTasks.some(t => t.done);
+    const hasPend = dayTasks.some(t => !t.done);
+    // Tarefa atrasada = pendente cujo dia já passou (em relação a hoje)
+    const hasOverdue = dayTasks.some(t => !t.done && daysBetween(t.date, today_) > 0);
+    let dots = '';
+    if (hasOverdue) dots += '<div class="task-dot red"></div>';
+    if (hasPend && !hasOverdue) dots += '<div class="task-dot orange"></div>';
+    if (hasDone) dots += '<div class="task-dot green"></div>';
+    const classes = [
+      'cal-day',
+      isToday ? 'today' : '',
+      isSel ? 'selected' : '',
+      dayTasks.length ? 'has-tasks' : '',
+      hasOverdue ? 'has-overdue' : ''
+    ].filter(Boolean).join(' ');
+    html += `
+      <div class="${classes}" onclick="openDayModal('${dateStr}')">
+        ${d}${dayTasks.length ? `<div class="task-dot-wrap">${dots}</div>` : ''}
+      </div>`;
+  }
+  const totalCells = startOffset + days;
+  const nextFill = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+  for (let i = 1; i <= nextFill; i++) html += `<div class="cal-day other-month">${i}</div>`;
+  document.getElementById('cal-grid').innerHTML = html;
+}
+
+// ============================================================
+// MODAL — DIA SELECIONADO
+// ============================================================
+
+function openDayModal(dateStr) {
+  selectedDate = dateStr;
+  renderCalendar();
+  const dayTasks = getTasksForDate(dateStr);
+  document.getElementById('day-modal-title').textContent = `${dayTasks.length} atividade${dayTasks.length !== 1 ? 's' : ''}`;
+  document.getElementById('day-modal-subtitle').textContent = formatDateLong(dateStr);
+  renderDayModalList();
+  document.getElementById('day-modal').classList.add('show');
+  lucide.createIcons();
+}
+
+function renderDayModalList() {
+  const list = document.getElementById('day-modal-list');
+  const dayTasks = getTasksForDate(selectedDate);
+  if (!dayTasks.length) {
+    list.innerHTML = '<div class="modal-empty">Nenhuma atividade programada para esta data.</div>';
+    return;
+  }
+  list.innerHTML = dayTasks.map(t => {
+    const isAll = t.fund === 'TODOS' || t.fund === 'ANALISAR';
+    const overdue = getOverdueDays(t);
+    const teamColor = ({
+      'Middle Office': 'border-color:rgba(90,125,167,0.4);color:var(--navy-soft);',
+      'Controladoria': 'border-color:rgba(246,139,47,0.4);color:var(--orange);',
+      'Lastro': 'border-color:rgba(16,185,129,0.4);color:var(--success);'
+    })[t.team] || '';
+    const overdueBadge = overdue > 0
+      ? `<span class="overdue-tag ${overdue>=3?'severe':''}">
+           <i data-lucide="alert-triangle" style="width:9px;height:9px;"></i>
+           Atrasada ${overdue}d
+         </span>`
+      : '';
+    return `
+      <div class="modal-task-item ${t.done?'done':''}">
+        <div class="modal-task-header">
+          <button class="check-btn ${t.done?'done':''}" onclick="handleToggleFromModal('${t.id}')" title="${t.done?'Reabrir':'Concluir'}">
+            ${t.done ? '<i data-lucide="check" style="width:11px;height:11px;color:#10b981;"></i>' : ''}
+          </button>
+          <div style="flex:1;min-width:0;">
+            <div class="mti-text">${escapeHtml(t.activity)}</div>
+            <div class="mti-meta">
+              <span class="fund-tag ${isAll?'highlight':''}">${escapeHtml(t.fund)}</span>
+              ${t.team ? `<span class="team-tag" style="${teamColor}">${escapeHtml(t.team)}</span>` : ''}
+              ${overdueBadge}
+              ${t.recurrenceGroup ? `<span class="recur-tag"><i data-lucide="repeat" style="width:9px;height:9px;"></i> Recorrente</span>` : ''}
+            </div>
+          </div>
+          <div class="mti-actions">
+            <button class="action-btn" onclick="handleEditFromModal('${t.id}')" title="Editar"><i data-lucide="pencil" style="width:11px;height:11px;"></i></button>
+            <button class="action-btn danger" onclick="handleDeleteFromModal('${t.id}')" title="Excluir"><i data-lucide="trash-2" style="width:11px;height:11px;"></i></button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+  lucide.createIcons();
+}
+
+function closeDayModal() { document.getElementById('day-modal').classList.remove('show'); }
+
+function addTaskForSelectedDate() {
+  document.getElementById('form-date').value = selectedDate;
+  exitEditMode();
+  document.getElementById('form-date').value = selectedDate;
+  document.getElementById('form-activity').focus();
+  closeDayModal();
+}
+
+async function handleToggleFromModal(id) {
+  await handleToggle(id);
+  renderDayModalList();
+}
+
+function handleEditFromModal(id) {
+  closeDayModal();
+  handleEdit(id);
+}
+
+function handleDeleteFromModal(id) {
+  handleDelete(id, () => renderDayModalList());
+}
+
+// ============================================================
+// FUND FILTER
+// ============================================================
+
+function populateFundFilter() {
+  const sel = document.getElementById('fund-filter');
+  const current = sel.value;
+  const funds = uniqueFunds();
+  sel.innerHTML = '<option value="">Todos os fundos</option>' +
+    funds.map(f => `<option value="${escapeHtml(f)}" ${f===current?'selected':''}>${escapeHtml(f)}</option>`).join('');
+}
+
+// ============================================================
+// CRUD HANDLERS
+// ============================================================
+
+function renderAll() {
+  renderSidebar();
+  renderStats();
+  renderCalendar();
+}
+
+// Converte campos snake_case (Supabase) → camelCase (frontend)
+// Mantém compatibilidade com dados antigos que já estão em camelCase
+function normalizeTask(t) {
+  return {
+    id: t.id,
+    date: t.date,
+    activity: t.activity,
+    fund: t.fund,
+    team: t.team,
+    done: !!t.done,
+    createdAt: t.createdAt || t.created_at,
+    updatedAt: t.updatedAt || t.updated_at,
+    doneAt: t.doneAt || t.done_at,
+    recurrenceGroup: t.recurrenceGroup || t.recurrence_group,
+    recurrenceFreq: t.recurrenceFreq || t.recurrence_freq
+  };
+}
+
+async function refreshFromStore(silent = false) {
+  if (!silent) setSyncState('syncing','Carregando');
+  try {
+    const fresh = await api.listTasks();
+    tasks = (fresh || []).map(normalizeTask);
+    renderAll();
+    populateFundFilter();
+    setSyncState('synced');
+  } catch (e) {
+    console.error(e);
+    setSyncState('error');
+  }
+}
+
+async function handleToggle(id) {
+  setSyncState('syncing','Salvando');
+  try {
+    const updated = await api.toggleDone(id);
+    await refreshFromStore(true);
+    showToast(updated && updated.done ? '✓ Tarefa concluída' : 'Tarefa reaberta');
+  } catch (e) {
+    setSyncState('error');
+    showToast('Erro ao atualizar');
+  }
+}
+
+function handleEdit(id) {
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  editingId = id;
+  document.getElementById('form-date').value = t.date;
+  document.getElementById('form-activity').value = t.activity;
+  document.getElementById('form-fund').value = t.fund;
+  document.getElementById('form-team').value = t.team || 'Middle Office';
+  document.getElementById('form-recurrence-enabled').checked = false;
+  document.getElementById('recurrence-options').style.display = 'none';
+  document.getElementById('form-mode-title').textContent = 'Editar Atividade';
+  document.getElementById('form-submit-label').textContent = 'Atualizar Atividade';
+  document.getElementById('form-submit').classList.add('editing');
+  document.getElementById('form-cancel').style.display = 'block';
+  document.getElementById('form-activity').focus();
+  renderSidebar(); // destaca o card selecionado
+}
+
+function exitEditMode() {
+  editingId = null;
+  document.getElementById('form-mode-title').textContent = 'Nova Atividade';
+  document.getElementById('form-submit-label').textContent = 'Salvar Atividade';
+  document.getElementById('form-submit').classList.remove('editing');
+  document.getElementById('form-cancel').style.display = 'none';
+  document.getElementById('form-activity').value = '';
+  document.getElementById('form-fund').value = '';
+  document.getElementById('form-team').value = 'Middle Office';
+  document.getElementById('form-recurrence-enabled').checked = false;
+  document.getElementById('recurrence-options').style.display = 'none';
+  document.getElementById('form-date').value = todayStr();
+  renderSidebar(); // remove destaque
+}
+
+function handleDelete(id, afterCallback) {
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  openConfirm({
+    title: 'Excluir atividade',
+    text: `Tem certeza que deseja excluir esta atividade?\n\n"${t.activity}"\n\nEssa ação removerá o item para todos os usuários.`,
+    onConfirm: async () => {
+      setSyncState('syncing','Excluindo');
+      try {
+        await api.deleteTask(id);
+        await refreshFromStore(true);
+        showToast('Atividade excluída');
+        if (editingId === id) exitEditMode();
+        if (afterCallback) afterCallback();
+      } catch (e) {
+        setSyncState('error');
+        showToast('Erro ao excluir');
+      }
+    }
+  });
+}
+
+function setupForm() {
+  document.getElementById('form-date').value = todayStr();
+
+  document.getElementById('form-recurrence-enabled').addEventListener('change', e => {
+    document.getElementById('recurrence-options').style.display = e.target.checked ? 'grid' : 'none';
+  });
+
+  document.getElementById('form-submit').addEventListener('click', async () => {
+    const date = document.getElementById('form-date').value;
+    const activity = document.getElementById('form-activity').value.trim();
+    const fund = document.getElementById('form-fund').value.trim().toUpperCase();
+    const team = document.getElementById('form-team').value;
+    const recurEnabled = document.getElementById('form-recurrence-enabled').checked;
+    const recurCount = parseInt(document.getElementById('form-recurrence-count').value) || 1;
+    const recurFreq = document.getElementById('form-recurrence-freq').value;
+
+    if (!date || !activity || !fund) { showToast('⚠ Preencha todos os campos'); return; }
+
+    setSyncState('syncing','Salvando');
+    try {
+      if (editingId) {
+        await api.updateTask(editingId, { date, activity, fund, team });
+        showToast('✓ Atividade atualizada');
+        exitEditMode();
+      } else {
+        // Build list of dates if recurrence is enabled
+        const dates = [date];
+        if (recurEnabled && recurCount > 1) {
+          const groupId = 'rec_' + Date.now();
+          for (let i = 1; i < recurCount; i++) {
+            let nextDate;
+            if (recurFreq === 'monthly') nextDate = addMonthsToDateStr(date, i);
+            else if (recurFreq === 'weekly') nextDate = addDaysToDateStr(date, i*7);
+            else if (recurFreq === 'biweekly') nextDate = addDaysToDateStr(date, i*14);
+            dates.push(nextDate);
+          }
+          const tasksToCreate = dates.map(d => ({ date: d, activity, fund, team, recurrenceGroup: groupId, recurrenceFreq: recurFreq }));
+          await api.createTasks(tasksToCreate);
+          showToast(`✓ ${recurCount} atividades recorrentes criadas`);
+        } else {
+          await api.createTasks([{ date, activity, fund, team }]);
+          showToast('✓ Atividade adicionada');
+        }
+        document.getElementById('form-activity').value = '';
+        document.getElementById('form-fund').value = '';
+        document.getElementById('form-recurrence-enabled').checked = false;
+        document.getElementById('recurrence-options').style.display = 'none';
+      }
+      await refreshFromStore(true);
+      const [y,m] = date.split('-');
+      calYear = parseInt(y); calMonth = parseInt(m)-1;
+      renderCalendar();
+    } catch (e) {
+      console.error(e);
+      setSyncState('error');
+      showToast('Erro ao salvar');
+    }
+  });
+
+  document.getElementById('form-cancel').addEventListener('click', exitEditMode);
+}
+
+// ============================================================
+// SEARCH / FILTER / EXPORT
+// ============================================================
+
+function setupSearchFilter() {
+  document.getElementById('search-input').addEventListener('input', e => {
+    searchQuery = e.target.value;
+    renderCalendar();
+  });
+  document.getElementById('fund-filter').addEventListener('change', e => {
+    fundFilter = e.target.value;
+    renderCalendar();
+  });
+  document.getElementById('team-filter').addEventListener('change', e => {
+    teamFilter = e.target.value;
+    renderCalendar();
+  });
+  document.getElementById('clear-search-btn').addEventListener('click', () => {
+    searchQuery = ''; fundFilter = ''; teamFilter = '';
+    document.getElementById('search-input').value = '';
+    document.getElementById('fund-filter').value = '';
+    document.getElementById('team-filter').value = '';
+    renderCalendar();
+  });
+}
+
+function exportCSV() {
+  const headers = ['Data','Atividade','Fundo','Time','Status','Recorrente','Criado em','Concluído em'];
+  const rows = tasks.map(t => [
+    formatDateBR(t.date),
+    `"${t.activity.replace(/"/g,'""')}"`,
+    t.fund,
+    t.team || '',
+    t.done ? 'Concluída' : 'Pendente',
+    t.recurrenceGroup ? 'Sim' : 'Não',
+    t.createdAt || '',
+    t.doneAt || ''
+  ]);
+  const csv = [headers.join(';'), ...rows.map(r => r.join(';'))].join('\n');
+  const blob = new Blob(['\uFEFF'+csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `calendario_operacoes_${todayStr()}.csv`; a.click();
+  URL.revokeObjectURL(url);
+  showToast('✓ CSV exportado');
+}
+
+// ============================================================
+// CONFIRM MODAL / TOAST / THEME / CLOCK
+// ============================================================
+
+function openConfirm({ title, text, onConfirm }) {
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-text').textContent = text;
+  const ok = document.getElementById('confirm-ok');
+  const newOk = ok.cloneNode(true);
+  ok.parentNode.replaceChild(newOk, ok);
+  newOk.addEventListener('click', () => { closeConfirm(); onConfirm(); });
+  document.getElementById('confirm-modal').classList.add('show');
+}
+function closeConfirm() { document.getElementById('confirm-modal').classList.remove('show'); }
+
+let toastTimer;
+function showToast(msg) {
+  const toast = document.getElementById('toast');
+  document.getElementById('toast-msg').textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+}
+
+function updateClock() {
+  const n = new Date();
+  document.getElementById('live-clock').textContent =
+    `${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}:${String(n.getSeconds()).padStart(2,'0')}`;
+}
+
+function setupTheme() {
+  const html = document.documentElement;
+  const btn = document.getElementById('theme-toggle');
+  const saved = localStorage.getItem('srm_theme') || 'dark';
+  html.setAttribute('data-theme', saved);
+  updateThemeIcon();
+  btn.addEventListener('click', () => {
+    const cur = html.getAttribute('data-theme');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    localStorage.setItem('srm_theme', next);
+    updateThemeIcon();
+  });
+}
+function updateThemeIcon() {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  document.getElementById('theme-toggle').innerHTML =
+    isDark ? '<i data-lucide="sun" style="width:14px;height:14px;"></i>'
+           : '<i data-lucide="moon" style="width:14px;height:14px;"></i>';
+  lucide.createIcons();
+}
+
+// ============================================================
+// INIT
+// ============================================================
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const now = new Date();
+  calYear = now.getFullYear();
+  calMonth = now.getMonth();
+
+  setupTheme();
+  setupForm();
+  setupSearchFilter();
+  updateStorageModeMessage();
+
+  document.getElementById('prev-month').addEventListener('click', () => {
+    calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; }
+    renderCalendar();
+  });
+  document.getElementById('next-month').addEventListener('click', () => {
+    calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
+    renderCalendar();
+  });
+  document.getElementById('today-btn').addEventListener('click', () => {
+    const n = new Date(); calYear = n.getFullYear(); calMonth = n.getMonth();
+    renderCalendar();
+  });
+  document.getElementById('export-btn').addEventListener('click', exportCSV);
+  document.getElementById('refresh-btn').addEventListener('click', async () => {
+    await refreshFromStore();
+    showToast('✓ Dados atualizados');
+  });
+
+  // Close modals on outside click / Esc
+  document.getElementById('day-modal').addEventListener('click', e => {
+    if (e.target.id === 'day-modal') closeDayModal();
+  });
+  document.getElementById('confirm-modal').addEventListener('click', e => {
+    if (e.target.id === 'confirm-modal') closeConfirm();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeDayModal(); closeConfirm(); }
+  });
+
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  document.getElementById('loading-msg').textContent = 'Carregando atividades...';
+  try {
+    await seedIfEmpty();
+    await refreshFromStore(true);
+  } catch (e) {
+    console.error('Init error:', e);
+    setSyncState('error');
+    document.getElementById('loading-msg').textContent = 'Erro ao conectar';
+  }
+
+  // ----------------------------------------------------------
+  // Sincronização entre usuários em tempo real
+  // ----------------------------------------------------------
+  // • Supabase → escuta o canal Realtime (WebSocket, <100ms latência)
+  //   Cada INSERT/UPDATE/DELETE feito por qualquer usuário aparece
+  //   imediatamente nas telas conectadas.
+  // • Fallback (window.storage) → polling a cada 15s
+  // ----------------------------------------------------------
+  if (storageAdapter.mode === 'supabase' && typeof supabase !== 'undefined') {
+    try {
+      const client = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const channel = client
+        .channel('tasks-changes')
+        .on('postgres_changes',
+            { event: '*', schema: 'public', table: SUPABASE_CONFIG.table },
+            (payload) => {
+              // Indica visualmente que houve uma mudança recebida
+              const eventLabel = ({
+                INSERT: 'Nova atividade',
+                UPDATE: 'Atividade atualizada',
+                DELETE: 'Atividade removida'
+              })[payload.eventType] || 'Atualização';
+              setSyncState('syncing', eventLabel);
+              refreshFromStore(true).then(() => {
+                setTimeout(() => setSyncState('synced'), 500);
+              });
+            })
+        .subscribe();
+      // Polling como fallback (caso websocket caia em algum momento)
+      setInterval(() => refreshFromStore(true), 60000);
+    } catch (e) {
+      console.warn('Realtime falhou, usando polling:', e);
+      setInterval(() => refreshFromStore(true), 15000);
+    }
+  } else if (storageAdapter.mode === 'shared') {
+    setInterval(() => refreshFromStore(true), 15000);
+  }
+
+  setTimeout(() => {
+    document.getElementById('loading-screen').classList.add('fade-out');
+    setTimeout(() => document.getElementById('loading-screen').remove(), 600);
+    lucide.createIcons();
+  }, 800);
+});
+</script>
+</body>
+</html>
