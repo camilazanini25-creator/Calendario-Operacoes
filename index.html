@@ -3,11 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SRM Empírica · Agenda de Operações</title>
+<title>SRM Asset · Agenda de Operações</title>
 
-<!-- ============ FIREBASE (compat) ============ -->
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<!-- ============ SUPABASE (SDK só p/ realtime; CRUD é via REST/fetch) ============ -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <style>
 @font-face{
@@ -161,13 +160,13 @@ input,select,textarea{font-family:inherit;font-size:14px;}
 <!-- ================= TOPBAR ================= -->
 <div class="topbar">
   <div class="brand">
-    <!-- Logo SRM Empírica (recriado em SVG) -->
+    <!-- Logo SRM Asset (recriado em SVG) -->
     <svg viewBox="0 0 132 120" xmlns="http://www.w3.org/2000/svg" aria-label="SRM">
       <polygon points="40,6 76,6 106,60 76,114 40,114 10,60" fill="none" stroke="#ffffff" stroke-width="6"/>
       <polygon points="58,34 84,80 32,80" fill="none" stroke="#ffffff" stroke-width="6"/>
     </svg>
     <div>
-      <div class="ttl">SRM Empírica · Agenda de Operações</div>
+      <div class="ttl">SRM Asset · Agenda de Operações</div>
       <div class="sub">Middle Office · Controladoria · Gestão Operacional · Lastro</div>
     </div>
   </div>
@@ -184,8 +183,8 @@ input,select,textarea{font-family:inherit;font-size:14px;}
 
   <!-- Aviso modo local -->
   <div class="setup" id="setupBox" style="display:none;">
-    <h4>Modo local ativo — dados só neste computador</h4>
-    <p>Para compartilhar a agenda com todo o time em tempo real, cole a configuração do seu projeto Firebase no início do arquivo (constante <code>FIREBASE_CONFIG</code>). O passo a passo está no arquivo <b>COMO-ATIVAR-COMPARTILHAMENTO.md</b> entregue junto.</p>
+    <h4 id="setupTitle">Modo local ativo — dados só neste computador</h4>
+    <p id="setupMsg">Para compartilhar a agenda com todo o time em tempo real, configure o Supabase (constante <code>SUPABASE_CONFIG</code>) e crie as tabelas. O passo a passo está no arquivo <b>COMO-ATIVAR-COMPARTILHAMENTO.md</b> entregue junto.</p>
   </div>
 
   <!-- ================= PAINEL ================= -->
@@ -367,18 +366,17 @@ input,select,textarea{font-family:inherit;font-size:14px;}
 
 <script>
 /* ============================================================
-   CONFIGURAÇÃO DO FIREBASE
-   Cole aqui os dados do seu projeto (Console Firebase > Config).
-   Enquanto apiKey estiver vazio, o app roda em MODO LOCAL.
+   CONFIGURAÇÃO DO SUPABASE (backend compartilhado do time)
+   Cole a Project URL e a anon public key (Supabase > Settings > API).
+   Enquanto url/anonKey estiverem vazios, o app roda em MODO LOCAL.
+   Tabelas usadas: srm_funds, srm_activities, srm_completions
+   (SQL de criação está no COMO-ATIVAR-COMPARTILHAMENTO.md)
    ============================================================ */
-const FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+const SUPABASE_CONFIG = {
+  url: 'https://vwhndlsoglzlrllhjoej.supabase.co',
+  anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ3aG5kbHNvZ2x6bHJsbGhqb2VqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzMDE5MDgsImV4cCI6MjA5NDg3NzkwOH0.K2azWV8tNgrWtsRyXUnyR4w9sQnuPFZoFUYBS33j2-I'
 };
+const TBL = { funds:'srm_funds', activities:'srm_activities', completions:'srm_completions' };
 /* ============================================================ */
 
 /* ---------- utilidades de data ---------- */
@@ -461,41 +459,120 @@ function genOccurrences(act, winStart, winEnd){
 }
 
 /* ============================================================
-   ESTADO + PERSISTÊNCIA (Firebase OU local)
+   ESTADO + PERSISTÊNCIA
+   Backend Supabase (compartilhado) OU localStorage (fallback).
+   Modelo: cada linha guarda o objeto inteiro na coluna JSONB `data`;
+   o id é gerado pelo banco (funds/activities) ou é a occKey (completions).
    ============================================================ */
-const LOCAL = !FIREBASE_CONFIG.apiKey;
-let db=null;
+const SUPABASE_READY =
+  !!SUPABASE_CONFIG.url && !!SUPABASE_CONFIG.anonKey &&
+  !SUPABASE_CONFIG.url.includes('SEU-PROJETO') &&
+  !SUPABASE_CONFIG.anonKey.includes('SUA_CHAVE');
+const LOCAL = !SUPABASE_READY;
+
 let funds=[], activities=[], completions={};
 let userName = localStorage.getItem('srm_user')||'';
 
-const store = {
-  async addFund(o){ o.ativo=true; if(LOCAL){o.id='f'+Date.now();funds.push(o);saveLocal('srm_funds',funds);render();} else {await db.collection('funds').add(o);} },
-  // Exclusão é lógica (soft-delete): remove o fundo da lista de seleção, mas NUNCA apaga as atividades vinculadas e mantém o nome visível nelas.
-  async delFund(id){ if(LOCAL){const i=funds.findIndex(f=>f.id===id);if(i>=0)funds[i].ativo=false;saveLocal('srm_funds',funds);render();} else {await db.collection('funds').doc(id).update({ativo:false});} },
-  async addActivity(o){ if(LOCAL){o.id='a'+Date.now();activities.push(o);saveLocal('srm_activities',activities);render();} else {await db.collection('activities').add(o);} },
-  async updActivity(id,o){ if(LOCAL){const i=activities.findIndex(a=>a.id===id);if(i>=0)activities[i]={...activities[i],...o};saveLocal('srm_activities',activities);render();} else {await db.collection('activities').doc(id).update(o);} },
-  async delActivity(id){ if(LOCAL){activities=activities.filter(a=>a.id!==id);saveLocal('srm_activities',activities);render();} else {await db.collection('activities').doc(id).delete();} },
-  async complete(occKey,data){ if(LOCAL){completions[occKey]=data;saveLocal('srm_completions',completions);render();} else {await db.collection('completions').doc(occKey.replace(/[\/]/g,'_')).set(data);} },
-  async uncomplete(occKey){ if(LOCAL){delete completions[occKey];saveLocal('srm_completions',completions);render();} else {await db.collection('completions').doc(occKey.replace(/[\/]/g,'_')).delete();} },
-};
 function saveLocal(k,v){localStorage.setItem(k,JSON.stringify(v));}
 function loadLocal(k,def){try{return JSON.parse(localStorage.getItem(k))||def;}catch(e){return def;}}
 
-function initData(){
-  const badge=document.getElementById('modebadge');
+/* ---------- cliente REST do Supabase (PostgREST, sem SDK) ---------- */
+async function sb(table, method, path='', body=null, extraPrefer=''){
+  const headers={
+    'apikey':SUPABASE_CONFIG.anonKey,
+    'Authorization':'Bearer '+SUPABASE_CONFIG.anonKey,
+    'Content-Type':'application/json',
+    'Prefer':'return=representation'+(extraPrefer?','+extraPrefer:'')
+  };
+  const opts={method,headers};
+  if(body) opts.body=JSON.stringify(body);
+  const res=await fetch(`${SUPABASE_CONFIG.url}/rest/v1/${table}${path}`,opts);
+  if(!res.ok){throw new Error('Supabase '+method+' '+res.status+': '+await res.text());}
+  if(res.status===204) return null;
+  return res.json();
+}
+const eqId=(id)=>'?id=eq.'+encodeURIComponent(id);
+
+/* ---------- carga completa (nuvem) ---------- */
+async function loadAllCloud(){
+  const [fs,as,cs]=await Promise.all([
+    sb(TBL.funds,'GET','?select=*'),
+    sb(TBL.activities,'GET','?select=*'),
+    sb(TBL.completions,'GET','?select=*')
+  ]);
+  funds=(fs||[]).map(r=>({id:r.id,...(r.data||{})}));
+  activities=(as||[]).map(r=>({id:r.id,...(r.data||{})}));
+  completions={};(cs||[]).forEach(r=>{completions[r.id]=r.data||{done:true};});
+  render();
+}
+function stripId(o){const c={...o};delete c.id;return c;}
+
+/* ---------- API pública (mesma assinatura nos dois modos) ---------- */
+const store = {
+  async addFund(o){ o.ativo=true;
+    if(LOCAL){o.id='f'+Date.now();funds.push(o);saveLocal('srm_funds',funds);render();}
+    else{await sb(TBL.funds,'POST','',[{data:o}]);await loadAllCloud();} },
+  // Exclusão lógica (soft-delete): some da seleção, mas NUNCA apaga as atividades vinculadas e mantém o nome visível.
+  async delFund(id){
+    if(LOCAL){const i=funds.findIndex(f=>f.id===id);if(i>=0)funds[i].ativo=false;saveLocal('srm_funds',funds);render();}
+    else{const f=funds.find(x=>x.id===id);if(!f)return;const nd=stripId(f);nd.ativo=false;await sb(TBL.funds,'PATCH',eqId(id),{data:nd});await loadAllCloud();} },
+  async addActivity(o){
+    if(LOCAL){o.id='a'+Date.now();activities.push(o);saveLocal('srm_activities',activities);render();}
+    else{await sb(TBL.activities,'POST','',[{data:o}]);await loadAllCloud();} },
+  async updActivity(id,o){
+    if(LOCAL){const i=activities.findIndex(a=>a.id===id);if(i>=0)activities[i]={...activities[i],...o};saveLocal('srm_activities',activities);render();}
+    else{const a=activities.find(x=>x.id===id);const merged=stripId({...(a||{}),...o});await sb(TBL.activities,'PATCH',eqId(id),{data:merged});await loadAllCloud();} },
+  async delActivity(id){
+    if(LOCAL){activities=activities.filter(a=>a.id!==id);saveLocal('srm_activities',activities);render();}
+    else{await sb(TBL.activities,'DELETE',eqId(id));await loadAllCloud();} },
+  async complete(occKey,data){
+    if(LOCAL){completions[occKey]=data;saveLocal('srm_completions',completions);render();}
+    else{await sb(TBL.completions,'POST','',[{id:occKey,data}],'resolution=merge-duplicates');await loadAllCloud();} },
+  async uncomplete(occKey){
+    if(LOCAL){delete completions[occKey];saveLocal('srm_completions',completions);render();}
+    else{await sb(TBL.completions,'DELETE',eqId(occKey));await loadAllCloud();} },
+};
+
+/* ---------- inicialização + realtime ---------- */
+function setBadge(state,txt){const b=document.getElementById('modebadge');b.textContent=txt;b.className='modebadge '+state;}
+
+async function initData(){
   if(LOCAL){
-    badge.textContent='MODO LOCAL';badge.className='modebadge local';
+    setBadge('local','MODO LOCAL');
     document.getElementById('setupBox').style.display='block';
     funds=loadLocal('srm_funds',[]);activities=loadLocal('srm_activities',[]);completions=loadLocal('srm_completions',{});
-    render();
-  } else {
-    firebase.initializeApp(FIREBASE_CONFIG);
-    db=firebase.firestore();
-    badge.textContent='EM NUVEM · sincronizado';badge.className='modebadge cloud';
-    db.collection('funds').onSnapshot(s=>{funds=s.docs.map(d=>({id:d.id,...d.data()}));render();});
-    db.collection('activities').onSnapshot(s=>{activities=s.docs.map(d=>({id:d.id,...d.data()}));render();});
-    db.collection('completions').onSnapshot(s=>{completions={};s.docs.forEach(d=>{const v=d.data();completions[v.occKey||d.id]=v;});render();});
+    render();return;
   }
+  setBadge('cloud','CONECTANDO…');
+  try{
+    await loadAllCloud();
+    setBadge('cloud','EM NUVEM · sincronizado');
+    startRealtime();
+  }catch(e){
+    console.error('Falha ao conectar no Supabase:',e);
+    setBadge('local','NUVEM — verifique tabelas/config');
+    const box=document.getElementById('setupBox');box.style.display='block';
+    document.getElementById('setupTitle').textContent='Não consegui conectar ao Supabase';
+    document.getElementById('setupMsg').innerHTML='Confira a URL/anon key e se as tabelas <code>srm_funds</code>, <code>srm_activities</code> e <code>srm_completions</code> foram criadas (SQL no <b>COMO-ATIVAR-COMPARTILHAMENTO.md</b>). O app segue funcionando; recarregue após ajustar.';
+    render();
+  }
+}
+
+function startRealtime(){
+  // Realtime via WebSocket (SDK). Se indisponível, cai para polling.
+  if(typeof supabase!=='undefined' && supabase.createClient){
+    try{
+      const client=supabase.createClient(SUPABASE_CONFIG.url,SUPABASE_CONFIG.anonKey);
+      client.channel('srm-agenda')
+        .on('postgres_changes',{event:'*',schema:'public',table:TBL.funds},()=>loadAllCloud().catch(()=>{}))
+        .on('postgres_changes',{event:'*',schema:'public',table:TBL.activities},()=>loadAllCloud().catch(()=>{}))
+        .on('postgres_changes',{event:'*',schema:'public',table:TBL.completions},()=>loadAllCloud().catch(()=>{}))
+        .subscribe();
+      setInterval(()=>loadAllCloud().catch(()=>{}),60000); // rede de segurança
+      return;
+    }catch(e){console.warn('Realtime falhou, usando polling:',e);}
+  }
+  setInterval(()=>loadAllCloud().catch(()=>{}),15000);
 }
 
 /* ============================================================
