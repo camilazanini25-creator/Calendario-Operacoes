@@ -58,11 +58,16 @@ input,select,textarea{font-family:inherit;font-size:14px;}
 .pcard.hoje h3{background:var(--blue);}
 .pcard.atraso h3{background:var(--orange2);}
 .pcard.prox h3{background:var(--steel);}
-.pcard .body{padding:10px 12px;overflow-y:auto;max-height:320px;flex:1;}
+.pcard .body{padding:10px 12px;overflow-y:auto;max-height:132px;flex:1;}
 .pcard .empty{color:var(--muted);font-size:13px;padding:14px;text-align:center;}
 
 .act{border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:8px;position:relative;background:#fff;}
 .act.late{border-color:var(--orange2);background:#fff6f1;}
+.act.done{opacity:.55;background:#f4f6fa;border-style:dashed;}
+.act.done .desc{text-decoration:line-through;text-decoration-color:var(--muted);}
+.act .donetag{background:var(--green);color:#fff;font-size:10px;padding:1px 7px;border-radius:20px;letter-spacing:.04em;}
+.act .by{color:var(--steel);}
+.act .donefoot{font-size:11px;color:var(--green);margin-top:4px;}
 .act .top{display:flex;align-items:center;gap:7px;margin-bottom:3px;}
 .act .area{font-size:10px;letter-spacing:.05em;padding:2px 7px;border-radius:20px;color:#fff;text-transform:uppercase;}
 .act .desc{font-size:13.5px;line-height:1.25;word-break:break-word;}
@@ -71,8 +76,9 @@ input,select,textarea{font-family:inherit;font-size:14px;}
 .act .star{color:var(--orange);font-size:14px;}
 .act .latetag{background:var(--orange2);color:#fff;font-size:10px;padding:1px 7px;border-radius:20px;letter-spacing:.04em;}
 .act .rowbtns{display:flex;gap:6px;margin-top:8px;}
-.chk{width:20px;height:20px;border-radius:6px;border:2px solid var(--green);background:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:transparent;font-size:13px;}
+.chk{width:20px;height:20px;border-radius:6px;border:2px solid var(--green);background:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:transparent;font-size:13px;cursor:pointer;}
 .chk:hover{background:var(--green);color:#fff;}
+.chk.on{background:var(--green);color:#fff;}
 .mini{font-size:11px;padding:4px 9px;border-radius:6px;background:#eef1f7;color:var(--navy2);}
 .mini:hover{background:#e0e5ef;}
 
@@ -103,6 +109,7 @@ input,select,textarea{font-family:inherit;font-size:14px;}
 .cell .chips{margin-top:4px;display:flex;flex-direction:column;gap:3px;}
 .chip{font-size:10.5px;color:#fff;border-radius:5px;padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px;}
 .chip.late{outline:2px solid var(--orange2);}
+.chip.done{opacity:.45;text-decoration:line-through;}
 .chip .cstar{font-size:10px;}
 .cell .more{font-size:10px;color:var(--blue);margin-top:2px;}
 .addhint{position:absolute;bottom:5px;right:7px;font-size:16px;color:var(--blue);opacity:0;transition:.1s;}
@@ -302,8 +309,31 @@ input,select,textarea{font-family:inherit;font-size:14px;}
         <div class="hint">Se a data cair em dia não útil, será antecipada para o dia útil anterior.</div>
       </div>
 
+      <!-- fim da recorrência -->
+      <div class="fld" id="wrapEnd" style="display:none;">
+        <label>Término da recorrência</label>
+        <select id="fEndMode">
+          <option value="never">Sem término (contínua)</option>
+          <option value="until">Até uma data</option>
+          <option value="count">Após um nº de repetições</option>
+        </select>
+        <div class="row2" style="margin-top:10px;">
+          <div id="wrapUntil" style="display:none;">
+            <label style="font-size:12px;color:var(--navy2);">Repetir até</label>
+            <input type="date" id="fUntil">
+          </div>
+          <div id="wrapCount" style="display:none;">
+            <label style="font-size:12px;color:var(--navy2);">Nº de repetições</label>
+            <input type="number" id="fCount" min="1" max="999" value="12">
+          </div>
+        </div>
+      </div>
+
       <div class="fld">
-        <label>Fundos relacionados</label>
+        <label style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Fundos relacionados</span>
+          <label class="check" style="font-size:12px;text-transform:none;letter-spacing:0;color:var(--blue);"><input type="checkbox" id="fFundAll"> Selecionar todos</label>
+        </label>
         <div class="fundbox" id="fFundBox"></div>
         <div class="hint">Selecione um ou mais. Cadastre novos em <b>+ Fundo</b>.</div>
       </div>
@@ -421,39 +451,53 @@ const AREA_COLOR={'Middle Office':'#1d3f80','Controladoria':'#5a7da7','Gestão O
 const PER_LABEL={unica:'Única',diaria:'Diária',semanal:'Semanal',quinzenal:'Quinzenal',mensal:'Mensal',bimestral:'Bimestral',trimestral:'Trimestral',semestral:'Semestral',anual:'Anual'};
 const MONTH_STEP={mensal:1,bimestral:2,trimestral:3,semestral:6,anual:12};
 
-/* ---------- geração de ocorrências ---------- */
-function genOccurrences(act, winStart, winEnd){
-  const out=[];const seen=new Set();
-  const base=parseYMD(act.dataBase);
-  // Recorrências só valem a partir da data de início informada (não retroagem para antes da criação).
-  const push=(d)=>{const adj=prevBusinessDay(d);if(adj<base||adj<winStart||adj>winEnd)return;const key=ymd(adj);if(seen.has(key))return;seen.add(key);out.push({activityId:act.id,activity:act,date:adj,key:act.id+'__'+key});};
+/* ---------- gerador de datas brutas (ordem crescente, a partir da data de início) ---------- */
+function* rawDates(act, base){
   const per=act.periodicidade||'unica';
-
-  if(per==='unica'){ push(base); }
-  else if(per==='diaria'){
-    let d=base>winStart?new Date(base):new Date(winStart);
-    while(d<=winEnd){ if(isBusinessDay(d)) push(d); d=addDays(d,1); }
-  }
-  else if(per==='semanal'||per==='quinzenal'){
+  if(per==='unica'){ yield new Date(base); return; }
+  if(per==='diaria'){ let d=new Date(base); while(true){ if(isBusinessDay(d)) yield new Date(d); d=addDays(d,1); } }
+  if(per==='semanal'||per==='quinzenal'){
     const step=per==='semanal'?7:14;
     let anchor=new Date(base);
     if(act.recMode==='weekday'&&act.recWeekday){const diff=((+act.recWeekday)-base.getDay()+7)%7;anchor=addDays(base,diff);}
-    // recuar antes da janela
-    while(anchor>winStart) anchor=addDays(anchor,-step);
-    for(let d=new Date(anchor);d<=winEnd;d=addDays(d,step)){ if(d>=addDays(winStart,-7)) push(d); }
+    let d=new Date(anchor); while(true){ yield new Date(d); d=addDays(d,step); }
   }
-  else { // mensal+
-    const step=MONTH_STEP[per]||1;
-    const dateFor=(m)=>{
-      const y=m.getFullYear(),mo=m.getMonth();
-      if(act.recMode==='nthBusinessDay'){return nthBusinessDayOfMonth(y,mo,Math.max(1,+act.recNth||1));}
-      const dim=new Date(y,mo+1,0).getDate();
-      const day=Math.min(+act.recFixedDay||base.getDate(),dim);
-      return new Date(y,mo,day);
-    };
-    let m=new Date(base.getFullYear(),base.getMonth(),1);
-    while(dateFor(m)>=winStart) m=addMonths(m,-step);
-    for(let mm=new Date(m);;mm=addMonths(mm,step)){const cand=dateFor(mm);if(cand>winEnd)break;if(cand>=addDays(winStart,-31))push(cand);}
+  // mensal+
+  const step=MONTH_STEP[per]||1;
+  const dateFor=(m)=>{
+    const y=m.getFullYear(),mo=m.getMonth();
+    if(act.recMode==='nthBusinessDay'){return nthBusinessDayOfMonth(y,mo,Math.max(1,+act.recNth||1));}
+    const dim=new Date(y,mo+1,0).getDate();
+    const day=Math.min(+act.recFixedDay||base.getDate(),dim);
+    return new Date(y,mo,day);
+  };
+  let m=new Date(base.getFullYear(),base.getMonth(),1);
+  while(true){ const cand=dateFor(m); if(cand>=base) yield cand; m=addMonths(m,step); }
+}
+
+/* ---------- geração de ocorrências ----------
+   • só a partir da data de início; antecipa p/ dia útil anterior
+   • respeita término: 'never' | 'until' (recUntil) | 'count' (recCount repetições) */
+function genOccurrences(act, winStart, winEnd){
+  const out=[];const seen=new Set();
+  const base=parseYMD(act.dataBase);
+  const endMode=act.recEndMode||'never';
+  const until=(endMode==='until'&&act.recUntil)?parseYMD(act.recUntil):null;
+  const maxCount=(endMode==='count')?Math.max(1,parseInt(act.recCount)||1):Infinity;
+  const it=rawDates(act, base);
+  let count=0, iter=0;
+  while(iter++<4000){
+    const nx=it.next(); if(nx.done) break;
+    const raw=nx.value;
+    if(until && raw>until) break;          // término por data
+    if(count>=maxCount) break;             // término por nº de repetições
+    if(raw>winEnd) break;                  // além da janela visível
+    count++;
+    const adj=prevBusinessDay(raw);
+    if(adj>=base && adj>=winStart && adj<=winEnd){
+      const key=ymd(adj);
+      if(!seen.has(key)){seen.add(key);out.push({activityId:act.id,activity:act,date:adj,key:act.id+'__'+key});}
+    }
   }
   return out;
 }
@@ -594,34 +638,40 @@ function fundNames(ids){
 }
 
 function actCardHTML(o,opts={}){
-  const a=o.activity;const late=o.date<TODAY&&!isDone(o);
+  const a=o.activity;const done=isDone(o);const late=o.date<TODAY&&!done;
   const areaC=AREA_COLOR[a.area]||'#888';
   const fn=fundNames(a.fundIds);
-  return `<div class="act ${late?'late':''}">
+  const comp=done?completions[o.key]:null;
+  return `<div class="act ${late?'late':''} ${done?'done':''}">
     <div class="top">
-      <span class="chk" title="Concluir" onclick="doComplete('${o.key}')">✓</span>
+      <span class="chk ${done?'on':''}" title="${done?'Reabrir atividade':'Marcar como concluída'}" onclick="toggleComplete('${o.key}')">✓</span>
       ${a.prioritaria?'<span class="star" title="Prioritária">★</span>':''}
       <span class="area" style="background:${areaC}">${a.area||''}</span>
-      ${late?'<span class="latetag">EM ATRASO</span>':''}
+      ${done?'<span class="donetag">CONCLUÍDA</span>':(late?'<span class="latetag">EM ATRASO</span>':'')}
     </div>
     <div class="desc">${escapeHTML(a.descricao||'(sem descrição)')}</div>
     <div class="meta">
       <span>📅 ${fmtBR(o.date)}</span>
       <span class="pill">${PER_LABEL[a.periodicidade]||'Única'}</span>
+      ${a.createdBy?`<span class="by">👤 ${escapeHTML(a.createdBy)}</span>`:''}
     </div>
     ${fn?`<div class="funds">💼 ${escapeHTML(fn)}</div>`:''}
+    ${done&&comp&&comp.by?`<div class="donefoot">✔ Concluída por ${escapeHTML(comp.by)}</div>`:''}
     <div class="rowbtns">
-      <button class="mini" onclick="editActivity('${a.id}')">Editar</button>
+      ${done?`<button class="mini" onclick="editActivity('${a.id}')">Editar</button>`:''}
+      <button class="mini" style="color:var(--orange2);" onclick="deleteActivityDirect('${a.id}')">Excluir</button>
     </div>
   </div>`;
 }
 
+let currentDayKey=null;
 function render(){
   renderFundBox();
   renderFundLists();
   renderPanels();
   renderCalendar();
   document.getElementById('userName').textContent=userName||'(defina seu nome)';
+  if(currentDayKey && document.getElementById('ovDay').classList.contains('open')) refreshDayList(currentDayKey);
 }
 
 function renderPanels(){
@@ -648,7 +698,7 @@ function renderCalendar(){
   const first=new Date(y,m,1);
   const startGrid=addDays(first,-first.getDay()); // domingo
   const winStart=addDays(startGrid,-1),winEnd=addDays(startGrid,42);
-  const occ=allOccurrences(winStart,winEnd).filter(o=>!isDone(o));
+  const occ=allOccurrences(winStart,winEnd); // mantém concluídas no calendário (em estilo opaco)
   const byDay={};
   occ.forEach(o=>{const k=ymd(o.date);(byDay[k]=byDay[k]||[]).push(o);});
 
@@ -659,7 +709,7 @@ function renderCalendar(){
     const off=!isBusinessDay(d);
     const isToday=+startOfDay(d)===+TODAY;
     const k=ymd(d);
-    const items=(byDay[k]||[]).sort(sortOcc);
+    const items=(byDay[k]||[]).sort((x,z)=>{const dx=isDone(x)?1:0,dz=isDone(z)?1:0;if(dx!==dz)return dx-dz;return sortOcc(x,z);});
     let cls='cell';
     if(off)cls+=' off';if(!inMonth)cls+=' other';if(isToday)cls+=' today';
     let inner=`<div class="dn">${d.getDate()}</div>`;
@@ -668,8 +718,8 @@ function renderCalendar(){
     if(items.length){
       inner+='<div class="chips">';
       items.slice(0,3).forEach(o=>{
-        const late=o.date<TODAY;
-        inner+=`<div class="chip ${late?'late':''}" style="background:${AREA_COLOR[o.activity.area]||'#888'}">${o.activity.prioritaria?'<span class="cstar">★</span>':''}${escapeHTML(trunc(o.activity.descricao,18))}</div>`;
+        const done=isDone(o);const late=o.date<TODAY&&!done;
+        inner+=`<div class="chip ${late?'late':''} ${done?'done':''}" style="background:${AREA_COLOR[o.activity.area]||'#888'}">${done?'<span class="cstar">✓</span>':(o.activity.prioritaria?'<span class="cstar">★</span>':'')}${escapeHTML(trunc(o.activity.descricao,18))}</div>`;
       });
       inner+='</div>';
       if(items.length>3) inner+=`<div class="more">+${items.length-3} mais</div>`;
@@ -730,33 +780,51 @@ function resetActForm(){
   document.getElementById('fNth').value=1;
   document.getElementById('fMonthMode').value='fixedDay';
   document.getElementById('fWeekday').value=1;
+  document.getElementById('fEndMode').value='never';
+  document.getElementById('fUntil').value='';
+  document.getElementById('fCount').value=12;
   document.getElementById('btnDelAct').style.display='none';
   document.getElementById('actErr').classList.remove('show');
-  updatePerUI();
+  updatePerUI();updateEndMode();
+  const all=document.getElementById('fFundAll');if(all)all.checked=false;
   setTimeout(()=>{document.querySelectorAll('.fchk').forEach(c=>c.checked=false);},0);
 }
 function updatePerUI(){
   const p=document.getElementById('fPer').value;
   document.getElementById('wrapWeekday').style.display=(p==='semanal'||p==='quinzenal')?'block':'none';
   document.getElementById('wrapMonthly').style.display=(['mensal','bimestral','trimestral','semestral','anual'].includes(p))?'block':'none';
+  document.getElementById('wrapEnd').style.display=(p!=='unica')?'block':'none';
 }
 function updateMonthMode(){
   const mode=document.getElementById('fMonthMode').value;
   document.getElementById('wrapFixed').style.display=mode==='fixedDay'?'block':'none';
   document.getElementById('wrapNth').style.display=mode==='nthBusinessDay'?'block':'none';
 }
+function updateEndMode(){
+  const m=document.getElementById('fEndMode').value;
+  document.getElementById('wrapUntil').style.display=m==='until'?'block':'none';
+  document.getElementById('wrapCount').style.display=m==='count'?'block':'none';
+}
 document.getElementById('fPer').onchange=updatePerUI;
 document.getElementById('fMonthMode').onchange=updateMonthMode;
+document.getElementById('fEndMode').onchange=updateEndMode;
+document.getElementById('fFundAll').onchange=(e)=>{document.querySelectorAll('.fchk').forEach(c=>c.checked=e.target.checked);};
 
 document.getElementById('btnNew').onclick=()=>{if(!userName){askUser(true);}resetActForm();open('ovAct');};
 
-function openDay(k){
+function refreshDayList(k){
   const d=parseYMD(k);
-  document.getElementById('dayTitle').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
-  const winStart=addDays(TODAY,-180),winEnd=addDays(TODAY,400);
-  const items=allOccurrences(winStart,winEnd).filter(o=>+o.date===+d&&!isDone(o)).sort(sortOcc);
+  const winStart=addDays(TODAY,-400),winEnd=addDays(TODAY,800);
+  const items=allOccurrences(winStart,winEnd).filter(o=>+o.date===+d)
+    .sort((x,z)=>{const dx=isDone(x)?1:0,dz=isDone(z)?1:0;if(dx!==dz)return dx-dz;return sortOcc(x,z);});
   const el=document.getElementById('dayList');
   el.innerHTML=items.length?items.map(o=>actCardHTML(o)).join(''):'<div class="dl-empty">Nenhuma atividade neste dia. Clique abaixo para adicionar.</div>';
+}
+function openDay(k){
+  currentDayKey=k;
+  const d=parseYMD(k);
+  document.getElementById('dayTitle').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
+  refreshDayList(k);
   document.getElementById('dayAdd').onclick=()=>{close('ovDay');if(!userName)askUser(true);resetActForm();document.getElementById('fDate').value=k;open('ovAct');};
   open('ovDay');
 }
@@ -775,7 +843,10 @@ function editActivity(id){
   document.getElementById('fFixedDay').value=a.recFixedDay||1;
   document.getElementById('fNth').value=a.recNth||1;
   document.getElementById('fWeekday').value=a.recWeekday||1;
-  updatePerUI();updateMonthMode();
+  document.getElementById('fEndMode').value=a.recEndMode||'never';
+  document.getElementById('fUntil').value=a.recUntil||'';
+  document.getElementById('fCount').value=a.recCount||12;
+  updatePerUI();updateMonthMode();updateEndMode();
   document.getElementById('btnDelAct').style.display='inline-block';
   document.getElementById('actErr').classList.remove('show');
   open('ovAct');
@@ -797,6 +868,15 @@ document.getElementById('btnSaveAct').onclick=async ()=>{
   const fundIds=[...document.querySelectorAll('.fchk:checked')].map(c=>c.value);
   const monthMode=document.getElementById('fMonthMode').value;
   const isMonthly=['mensal','bimestral','trimestral','semestral','anual'].includes(per);
+  // término da recorrência
+  const endMode=(per!=='unica')?document.getElementById('fEndMode').value:'never';
+  const until=document.getElementById('fUntil').value;
+  const count=parseInt(document.getElementById('fCount').value)||1;
+  if(endMode==='until'){
+    if(!until)return fail('Informe a data de término da recorrência.');
+    if(parseYMD(until)<d)return fail('A data de término deve ser igual ou posterior à data de início.');
+  }
+  if(endMode==='count'&&count<1)return fail('O nº de repetições deve ser pelo menos 1.');
   const obj={
     descricao:desc,area,dataBase:dateStr,periodicidade:per,
     prioritaria:document.getElementById('fPrio').checked,
@@ -805,6 +885,9 @@ document.getElementById('btnSaveAct').onclick=async ()=>{
     recWeekday:(per==='semanal'||per==='quinzenal')?+document.getElementById('fWeekday').value:null,
     recFixedDay:isMonthly&&monthMode==='fixedDay'?+document.getElementById('fFixedDay').value:null,
     recNth:isMonthly&&monthMode==='nthBusinessDay'?+document.getElementById('fNth').value:null,
+    recEndMode:endMode,
+    recUntil:endMode==='until'?until:null,
+    recCount:endMode==='count'?count:null,
     updatedBy:userName,updatedAt:Date.now()
   };
   try{
@@ -817,9 +900,20 @@ document.getElementById('btnDelAct').onclick=async ()=>{
   if(editingId&&confirm('Excluir esta atividade e todas as suas recorrências?')){await store.delActivity(editingId);close('ovAct');}
 };
 
-async function doComplete(key){
-  const parts=key.split('__');
-  await store.complete(key,{occKey:key,activityId:parts[0],date:parts[1],by:userName||'?',at:Date.now()});
+async function toggleComplete(key){
+  if(!userName)askUser(true);
+  if(completions[key]){ await store.uncomplete(key); }
+  else{ const parts=key.split('__'); await store.complete(key,{occKey:key,activityId:parts[0],date:parts.slice(1).join('__'),by:userName||'?',at:Date.now()}); }
+}
+// mantém compatibilidade
+async function doComplete(key){return toggleComplete(key);}
+
+async function deleteActivityDirect(id){
+  const a=activities.find(x=>x.id===id);if(!a)return;
+  if(confirm('Excluir a atividade "'+(a.descricao||'')+'" e todas as suas ocorrências?\n\nEssa ação vale para todos os usuários.')){
+    await store.delActivity(id);
+    if(document.getElementById('ovDay').classList.contains('open')) close('ovDay');
+  }
 }
 
 /* ---- fundos ---- */
