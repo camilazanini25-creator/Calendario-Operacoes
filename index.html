@@ -38,6 +38,10 @@ input,select,textarea{font-family:inherit;font-size:14px;}
 .topbar .modebadge{font-size:11px;padding:4px 10px;border-radius:20px;background:rgba(255,255,255,.12);letter-spacing:.05em;}
 .topbar .modebadge.local{background:var(--orange2);}
 .topbar .modebadge.cloud{background:var(--green);}
+.topfilter{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:8px 12px;font-size:13px;cursor:pointer;}
+.topfilter:focus{outline:none;border-color:#fff;}
+.topfilter option{color:#1a1c35;}
+.topfilter.active{background:var(--orange);border-color:var(--orange);}
 
 .btn{padding:10px 16px;border-radius:8px;font-size:13px;letter-spacing:.02em;background:var(--blue);color:#fff;transition:.15s;white-space:nowrap;}
 .btn:hover{filter:brightness(1.1);}
@@ -180,6 +184,13 @@ input,select,textarea{font-family:inherit;font-size:14px;}
   <div class="spacer"></div>
   <span id="modebadge" class="modebadge">···</span>
   <button class="btn ghost sm" id="btnUser">Trocar usuário</button>
+  <select id="areaFilter" class="topfilter" title="Filtrar por área responsável">
+    <option value="">Todas as áreas</option>
+    <option>Middle Office</option>
+    <option>Controladoria</option>
+    <option>Gestão Operacional</option>
+    <option>Lastro</option>
+  </select>
   <button class="btn gray sm" id="btnFunds">Fundos</button>
   <button class="btn orange" id="btnNewFund">+ Fundo</button>
   <button class="btn" id="btnNew">+ Nova atividade</button>
@@ -334,6 +345,7 @@ input,select,textarea{font-family:inherit;font-size:14px;}
           <span>Fundos relacionados</span>
           <label class="check" style="font-size:12px;text-transform:none;letter-spacing:0;color:var(--blue);"><input type="checkbox" id="fFundAll"> Selecionar todos</label>
         </label>
+        <input type="text" id="fFundSearch" placeholder="Pesquisar fundo pelo apelido…" style="margin-bottom:6px;">
         <div class="fundbox" id="fFundBox"></div>
         <div class="hint">Selecione um ou mais. Cadastre novos em <b>+ Fundo</b>.</div>
       </div>
@@ -625,15 +637,19 @@ function startRealtime(){
 let viewDate=new Date();
 const TODAY=startOfDay(new Date());
 
+let areaFilter='';
 function allOccurrences(winStart,winEnd){
   let occ=[];
-  activities.forEach(a=>{occ=occ.concat(genOccurrences(a,winStart,winEnd));});
+  activities.forEach(a=>{if(areaFilter&&a.area!==areaFilter)return;occ=occ.concat(genOccurrences(a,winStart,winEnd));});
   return occ;
 }
 function isDone(o){return !!completions[o.key];}
 
 function fundNames(ids){
   if(!ids||!ids.length)return '';
+  // Se cobrir 100% dos fundos ativos (e houver mais de um), mostra apenas "Todos".
+  const activeIds=funds.filter(f=>f.ativo!==false).map(f=>f.id);
+  if(activeIds.length>1 && activeIds.every(id=>ids.includes(id))) return 'Todos';
   return ids.map(id=>{const f=funds.find(x=>x.id===id);return f?f.apelido:'?';}).join(', ');
 }
 
@@ -658,7 +674,7 @@ function actCardHTML(o,opts={}){
     ${fn?`<div class="funds">💼 ${escapeHTML(fn)}</div>`:''}
     ${done&&comp&&comp.by?`<div class="donefoot">✔ Concluída por ${escapeHTML(comp.by)}</div>`:''}
     <div class="rowbtns">
-      ${done?`<button class="mini" onclick="editActivity('${a.id}')">Editar</button>`:''}
+      <button class="mini" onclick="editActivity('${a.id}')">Editar</button>
       <button class="mini" style="color:var(--orange2);" onclick="deleteActivityDirect('${a.id}')">Excluir</button>
     </div>
   </div>`;
@@ -736,7 +752,12 @@ function renderFundBox(){
   const ativos=funds.filter(f=>f.ativo!==false);
   if(!ativos.length){box.innerHTML='<div class="empty" style="padding:10px;color:var(--muted);font-size:12px;">Nenhum fundo cadastrado. Use o botão “+ Fundo”.</div>';return;}
   box.innerHTML=ativos.slice().sort((a,b)=>a.apelido.localeCompare(b.apelido)).map(f=>
-    `<label class="fundopt"><input type="checkbox" value="${f.id}" class="fchk"> ${escapeHTML(f.apelido)}</label>`).join('');
+    `<label class="fundopt" data-ap="${escapeHTML((f.apelido||'').toLowerCase())}"><input type="checkbox" value="${f.id}" class="fchk"> ${escapeHTML(f.apelido)}</label>`).join('');
+  applyFundSearch();
+}
+function applyFundSearch(){
+  const el=document.getElementById('fFundSearch');const q=(el?el.value:'').toLowerCase().trim();
+  document.querySelectorAll('#fFundBox .fundopt').forEach(l=>{l.style.display=(!q||(l.dataset.ap||'').includes(q))?'flex':'none';});
 }
 function renderFundLists(){
   const reg=document.getElementById('fundListReg'),view=document.getElementById('fundListView');
@@ -766,6 +787,13 @@ function askUser(force){
 }
 document.getElementById('btnUser').onclick=()=>askUser(false);
 
+/* filtro por área */
+document.getElementById('areaFilter').onchange=(e)=>{
+  areaFilter=e.target.value;
+  e.target.classList.toggle('active',!!areaFilter);
+  render();
+};
+
 /* ---- atividade ---- */
 let editingId=null;
 function resetActForm(){
@@ -787,6 +815,7 @@ function resetActForm(){
   document.getElementById('actErr').classList.remove('show');
   updatePerUI();updateEndMode();
   const all=document.getElementById('fFundAll');if(all)all.checked=false;
+  const fs=document.getElementById('fFundSearch');if(fs)fs.value='';applyFundSearch();
   setTimeout(()=>{document.querySelectorAll('.fchk').forEach(c=>c.checked=false);},0);
 }
 function updatePerUI(){
@@ -809,6 +838,7 @@ document.getElementById('fPer').onchange=updatePerUI;
 document.getElementById('fMonthMode').onchange=updateMonthMode;
 document.getElementById('fEndMode').onchange=updateEndMode;
 document.getElementById('fFundAll').onchange=(e)=>{document.querySelectorAll('.fchk').forEach(c=>c.checked=e.target.checked);};
+document.getElementById('fFundSearch').addEventListener('input',applyFundSearch);
 
 document.getElementById('btnNew').onclick=()=>{if(!userName){askUser(true);}resetActForm();open('ovAct');};
 
@@ -849,6 +879,7 @@ function editActivity(id){
   updatePerUI();updateMonthMode();updateEndMode();
   document.getElementById('btnDelAct').style.display='inline-block';
   document.getElementById('actErr').classList.remove('show');
+  const fs=document.getElementById('fFundSearch');if(fs)fs.value='';applyFundSearch();
   open('ovAct');
   setTimeout(()=>{document.querySelectorAll('.fchk').forEach(c=>{c.checked=(a.fundIds||[]).includes(c.value);});},0);
 }
